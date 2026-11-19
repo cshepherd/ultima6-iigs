@@ -1,0 +1,228 @@
+# Ultima VI for the Apple IIGS
+
+A native GS/OS port of *Ultima VI: The False Prophet*, built from the Atari
+ST version: its gameplay, its 16-colour graphics and its data files. The
+plan is `ultima_vi_iigs_port_plan.md`.
+
+None of the game is in this repository. You need the original Atari ST
+files; the build converts what it must and puts them on a disk image.
+
+## Status
+
+Milestones are the plan's (section 3).
+
+| | Gate | State |
+|---|---|---|
+| M0 | A GS/OS application starts and exits cleanly; fixtures and ST references recorded | Met |
+| M1 | The same map scene as the ST; masks and tile remapping work | Met: pixel for pixel |
+| M2 | Map streaming and the view builder from the original assets | Met: surface and dungeon levels, area changes |
+| M3 | Load a saved game and walk around | Met in MAME |
+| M4 | Full silent playability | Under way: everything tried so far behaves as on the ST (below), by keyboard and by mouse; much of the game is untried |
+| M5 | Saves | Saving and restoring work and write the ST's files byte for byte, at peace, mid-fight and after area changes. A write made to fail in the middle of a save brings up the game's own "Disk full" question, and the saved game is whole afterwards (`make test-game`); a volume that really is full has not been tried |
+| M6 | Performance and packaging | Measured and about twice as fast as the first build (`docs/PORTING.md`, "Speed"); usable at 16 MHz, slow at 2.8. `make release` makes the volume to play from, the program with its Finder icon and a version record (`make release-shot` boots the Finder in MAME and saves pictures of it there). No installer: the volume is the installation |
+
+The ending is there: when the quest is done ("The Codex has
+vanished!", as on the ST) the game quits into a second program,
+`Ending`, the ST's `END.PRG`: its pictures, its words, how long the
+quest took. Run beside the original with the same keys at the same
+moments, every picture it shows is the ST's pixel for pixel
+(`make test-ending`).
+
+What runs today: the original game, from the ST's saved game, by keyboard
+and mouse: walking, fighting, dying and being raised, casting (all
+eight circles), talking (some fifty people tried), the status pages,
+camping, day and night and everybody's schedules, dungeons, ships, a
+balloon, moon gates (the Orb's and midnight's), a shrine freed with its
+rune and mantra, saving and restoring. No sound.
+
+How it is known to be right: the original `GAME.PRG` runs in Hatari from
+the same random seed and is given the same keys and the same mouse
+clicks (`make test-st`, `docs/PORTING.md`). After each of the 94 scripts
+in `tests/play/scripts.txt`, on both machines:
+
+- 62 of the game's variables are equal, every object and NPC among them,
+  and the random seed as the last key was obeyed;
+- the screens are equal pixel for pixel, but for what animates by itself;
+- the files in the game's save folder are equal byte for byte.
+
+A third of the scripts use the mouse: both games are shown the same
+pointer and buttons at the same moments of their input loops. The way
+from the real mouse to that point is the IIGS's own and is tried on the
+IIGS alone (`make test-game` clicks on the map through MAME's mouse).
+
+Not there yet:
+
+- Sound (by plan).
+- Speed. At 16 MHz a step takes a quarter of a second and a round of
+  the opening fight under three seconds; at 2.8 MHz five times that
+  (`docs/PORTING.md`, "Speed"). The hottest loops are in assembly; the
+  rest of the game's logic is unoptimized compiler output.
+- Untried: most of the quest (one shrine has been freed), most of what
+  is for sale (one thing has been bought), much of the world.
+  Ninety-four scripts and some 300 random ones beside them are a small
+  part of a large game, and the scripts after the first fifty-eight
+  found three faults that none before could have: every object the
+  game creates, every comparison of typed words (below).
+- Only MAME has run it, with 2 to 8 MB (1 MB is not enough): the program
+  is 680 KB and takes about 660 KB more, nearly all of it once at
+  start-up (the tiles are 490 KB). No real IIGS yet.
+- The intro and character creation are another ST program (`U.PRG`),
+  not ported: the game starts from the saved game on the ST's disk, the
+  Avatar it comes with.
+
+Things learned that the plan did not know:
+
+- The MS-DOS reconstruction compiles under fcc nearly as it stands, so
+  the port is that source (`src/game`), not a rewrite: 12 of its 18
+  modules differ from the reference in under 5 lines.
+- The ST's `.EGA` tile files are not the MS-DOS format: ST bitplane words
+  in a format of their own (`docs/TILE_FORMAT.md`).
+- The ST's data files keep the MS-DOS layouts but hold 16-bit numbers
+  high byte first.
+- fcc pads structs and miscompiles one form of struct assignment
+  (`docs/TOOLCHAIN.md`); the comparison with the ST found the second.
+- FGX's linker stops at 8 segments; the game needs 13.
+- fcc works out a call's arguments last to first and the ST's compiler
+  first to last; where two arguments each draw a random number the games
+  parted ways. And the silent port still has to choose its songs: that
+  draws one too.
+- The ST draws its missiles in black: its sprite routine loses their
+  colours (`docs/PORTING.md`). And it crashes when Web is cast beside
+  the caster: a missile that has nowhere to go is drawn at a place
+  nobody set. The port does not draw it.
+- The game reads a table's entry -1 where a creature has no class, and
+  gets away with it on the ST and the PC. Under fcc that read lands in
+  another bank, in the middle of the program's code; the play tests now
+  watch for it.
+- The game makes most new objects through one function that takes a
+  struct by value and has no `return`: the MS-DOS source declares it
+  nowhere and relies on the register the last call left its result in.
+  fcc passed the struct's address and returned 0. A moon gate opened
+  with the Orb was the first thing in the tests to show it.
+- Random conversations (each person's own keywords, from the game's
+  files) found that no two strings ever compared equal without regard to
+  case: a pointer cut to 16 bits in the game's source, and a library
+  macro used with `*p++` in the port's own. Mantras and wishes went
+  with it.
+- `GAME.PRG` runs on its own from a folder holding all its files, given
+  the arguments `JJS 0 0 0`: no intro, no disk swaps. That makes the
+  original a scriptable reference.
+- The palette in `GAME.PRG` is 4 bits a channel: the IIGS palette as it
+  stands.
+
+## Playing
+
+The game is the ST's, and plays as its manual says. What the IIGS
+keyboard changes:
+
+| Key | Does |
+|---|---|
+| Arrow keys, or the keypad (7, 9, 1 and 3 go diagonally) | walk; point when a command asks where |
+| A C T L G D M U R B | attack, cast, talk, look, get, drop, move, use, rest, begin or break off combat |
+| Space, Esc | pass; give up a command |
+| 1 to 8, 0 | one party member alone; the whole party again |
+| Open-Apple with 1 to 8 | that member's pack (F1 to F8 on the PC and ST) |
+| Open-Apple with 0, or / | the party (F10) |
+| Tab | the pointer into the pack and back |
+| Open-Apple with a command's letter | make it what a mouse click does (Alt on the PC) |
+| Control-S, Control-R | save; restore |
+| Control-Q, or Open-Apple with X | leave the game |
+| Delete | backspace when typing |
+
+The mouse does what it does on the ST: click on the map to walk there or
+to aim the command in hand, on the row of icons for a command, on a name
+for that member's pack. The pointer is the system's cursor wearing the
+game's ten pointers, so it moves whatever the game is doing, and a click
+made while creatures take their turns is acted on when they are done.
+The ST's right button is the click with Open-Apple or Option held (or a
+second button, on a mouse that has one). The left arrow key is Control-H to this
+keyboard, so the game's Control-H ("help") is not to be had.
+
+`make run` starts it in a MAME window. For a real IIGS or another
+emulator, `make release` leaves `build/release/ultima6.po`: a ProDOS
+volume with the program, `Ultima6`, and its `DATA` folder
+(`ultima6.hdv` beside it is the same bytes, the name a CFFA3000 wants).
+Mount it, or copy both anywhere and keep them together, and launch
+`Ultima6` under GS/OS (System 6, 2 MB or more). The volume holds the
+game's data as converted from your own disks: yours to use, not to pass
+on.
+
+## Building
+
+Prerequisites, with the paths the Makefile assumes (override on the
+command line):
+
+| What | Default |
+|---|---|
+| fcc, the C compiler, with FGX's static libraries built | `FGX=~/Desktop/work/fgx` |
+| The ST disks, extracted | `GAME_DATA=~/Desktop/work/ultimavi-decomp/extracted` |
+| The decompilation (for `make function-map` only) | `DECOMP=~/Desktop/work/ultimavi-decomp` |
+| A System 6 hard-disk image | `GSOS_DISK=~/Desktop/work/ddiigs/assets/system6.hdv` |
+| `merlin32`, `cadius`, `python3`, Homebrew `mame`, Ample's ROMs (`apple2gs`, ROM 03) | on `PATH` / `~/Library/Application Support/Ample` |
+| For `make test-st` only: `hatari` (with its EmuTOS image), `m68k-elf` binutils | on `PATH` |
+
+```
+make                 # build/Ultima6, build/ultima6.po, build/sys.po (about 40 s)
+make test            # everything below but test-st
+make test-host       # asset tools against the original files; the game source for two
+                     # things fcc compiles differently (tools/check_game_source.py)
+make test-gsos       # toolchain and platform probe under GS/OS in MAME
+make test-game       # the game in MAME: start-up, tile self-test, clean quit, a walk, a mouse click,
+                     # a save with a write that fails
+make test-st         # against the original game in Hatari (about 10 min, four scripts at a time): start-up,
+                     # test-play (the key and mouse scripts of tests/play on both machines), and
+                     # test-ending (the ending against END.PRG)
+make release         # build/release: the volume to play from, the program with its icon
+make release-shot    # build/release/finder: that volume opened in the Finder, as pictures
+make shot            # build/shot.png
+make run             # play it in a MAME window
+make function-map    # refresh docs/function_map.csv
+make GR=c ...        # the same with no assembly but the start-up: every routine's C, in build/gr-c
+```
+
+`tools/run_game.py` is the way to try things: `--key "1:<down>" --shot
+x.png` presses keys and takes a screenshot, `--dump NAME` reads a
+variable, `--profile 20` says where the time goes.
+
+`build/ultima6.po` is the volume as it would be installed: the program
+`Ultima6` beside its `DATA` folder. `build/sys.po` is the System 6 volume
+with the game as its startup program, which is how the tests boot it.
+
+The original files are checked against `tests/fixtures/st_files.sha256`
+before anything uses them: every test assumes exactly those bytes.
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `src/game/` | the game: the MS-DOS source, adapted (`docs/PORTING.md`) |
+| `src/ending/`, `src/cine/` | the ending, a program of its own (the ST's `END.PRG`), and what it stands on: shapes, pages, text |
+| `src/engine/` | what the game stands on: tiles, graphics calls, sprites, the map view's cache, LZW, keyboard, far memory, the program's `main` |
+| `src/platform/gsos/`, `src/platform/iigs/` | GS/OS files, Toolbox calls, the screen, the log |
+| `asm/` | start-up, Toolbox glue, the blitters (`gr_blit.s`), and the game's hottest loops (`objlist.s`) |
+| `include/` | platform headers |
+| `tools/u6/` | host tools for the original data: `u6st.py` (readers), `tiles.py`, `pixmap.py` and `shapes.py` (converters), `endtext.py` (the ending's words out of `END.PRG`), `scene.py`, `game_files.py`, `import_pc.py`, `function_map.py` |
+| `tools/fcc/` | the build: fcc to a GS/OS load file |
+| `tools/make_icon.py`, `tools/gsos_rfork.py`, `tools/finder_shot.py` | the program's Finder icon (an ankh, drawn there), the resource fork that carries it, and a look at it in the Finder |
+| `tools/mame/`, `tools/run_game.py` | headless runs and interactive debugging |
+| `tools/oracle/` | the original game as the reference: run `GAME.PRG` in Hatari, play it the same keys and clicks, compare variables, screens and saved files |
+| `tools/oracle/random_script.py`, `play_chain.py` | random scripts for that comparison (keys, spells, clicks, things in the pack, conversations, shops, walks), and chains of them, each playing on from the last one's saved game |
+| `tools/check_game_source.py` | looks through `src/game` for old C that fcc compiles into something else (`docs/TOOLCHAIN.md`) |
+| `tests/` | the GS/OS probe, host tests, the play scripts, fixtures (hashes and checksums only) |
+| `docs/PORTING.md` | how the source was brought over and how it is checked against the ST |
+| `docs/TOOLCHAIN.md` | fcc's rules and gaps, the assembly calling convention, the harness |
+| `docs/TILE_FORMAT.md` | the ST tile files and `TILES.GS` |
+| `docs/function_map.csv` | every `GAME.PRG` function, its MS-DOS counterpart, and where the port has it |
+
+## Working on it
+
+Read `docs/PORTING.md` first. The references are `../ultimavi-decomp` (the
+ST programs, named and rebuilt byte for byte, with Ghidra's C for reading)
+and inside it `reference/u6-decompiled/SRC`, the MS-DOS source that
+`src/game` came from. Where the two games differ, the ST is right;
+hand-written ST assembly (the graphics driver, about a tenth of the
+program) has no C: read `asm/GAME.s`.
+
+The Monkey Island port (`../somi-iigs-port/iigs`) is where the compiler,
+build and harness come from; its `docs/` record what fcc gets wrong and
+how that was found.

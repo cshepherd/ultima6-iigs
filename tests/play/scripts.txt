@@ -1,0 +1,193 @@
+# Scripts played on the original (Hatari) and on the IIGS (MAME) from the
+# same random seed; after each, the game's variables, screens and saved
+# files must be equal (make test-play; tools/oracle/play_test.py).
+# name [@x,y,z[;option]...]: keys [| mouse]
+#   keys and mouse: tools/oracle/keys.py
+#   @...: where the party starts, at peace, and what it is given
+#         (tools/oracle/savegame.py); without it, the saved game as it is
+# Many were made by tools/oracle/random_script.py.
+#
+# The saved game starts in Lord British's throne room in the middle of the
+# fight with three gargoyles, so every command is followed by the party's
+# and the gargoyles' turns: movement, attacks, damage, the monsters' AI.
+walk: left,left,up,up,right,down,down,down
+pass: space,space,space,space
+look: l,up,return
+attack: a,up,return,a,left,return
+get: g,up,g,right,g,down
+use: u,right,u,up,return
+talk: t,up,return,esc
+rest: r,3,return
+break: b,down,down,down,down,down,down,down,down
+#
+# From a copy of the saved game with the party elsewhere and at peace
+# (tools/oracle/savegame.py). East of Britain, a longer walk.
+east @370,418,0: right,right,right,right,right,right,right,right,right,right,right,right,right,right
+# Inside a house south of the castle, facing its occupant: a conversation.
+chat @340,426,0: t,up,return,n,a,m,e,return,j,o,b,return,b,y,e,return
+# Camping for two hours; solo mode and back; the status and inventory pages.
+camp @370,418,0: r,2,return,return,return,return,return
+solo @370,418,0: 2,down,down,left,0,down
+inv @370,418,0: 0x13b,0x13c,0x13d,0x13e,tab,tab,esc
+# A dungeon level: monsters are made from eggs as the party comes near
+# (their belongings are a run of random numbers), and attack.
+dungeon @62,16,1: right,right,right,right,left,left,down,down,up
+# On the coast east of Britain: 55 of the view's cells are water or shore.
+shore @391,366,0: left,right,right,down
+# West across x = 320, where the game swaps which areas' objects it holds.
+areas @326,419,0: left,left,left,left,left,left,left,left,left,left,left,left,left,left
+# Saving (Ctrl-S, Y): every file the game writes must be the ST's, byte
+# for byte. Then on, a restore (Ctrl-R, Y) of that save, and on again.
+save @326,419,0: left,left,0x13,y,right
+restore @326,419,0: left,left,left,left,left,left,left,left,left,0x13,y,right,right,down,0x12,y,left,up
+fightsave: space,0x13,y,space,0x12,y,space
+# Down a ladder in the castle (U, direction): a change of level.
+ladder @323,380,0: u,up,right,left,down
+# Casting with no spellbook in hand, the inventory, look at oneself.
+nobook @370,418,0: c,i,l,return
+# 45 turns of the opening fight, to its end.
+fight: space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space
+# People drawn with their black in colour: cursed, protected, invisible.
+states @370,418,0;cursed=1;protected=2;invisible=3: right,down,left
+# Things to use, in and around the castle: a door (and through it), a bed,
+# bread to get and look at, a chest, and a ship without its deed.
+door @300,359,0: u,up,up,up,up,u,down
+bed @275,324,0: u,up,return
+bread @368,381,0: g,up,l,up,0x13b,esc
+chest @266,365,0: l,up,g,up,u,up
+ship @399,535,0: u,up,up,up,left,left,down
+# Getting, dropping and moving a thing; and an hour of doing nothing in a
+# house in Britain, while the townspeople keep their schedules.
+drop @368,381,0: g,up,d,left,return,m,left,left,return,l,left
+town @340,426,0: space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space
+# Magic. The saved game's Avatar has no spellbook: ";book" puts one with
+# every spell in the Avatar's hands, and reagents in the pack. Light and a
+# look at the pack; create food, infravision, great light, protection and
+# heal; peer (the map seen from above); and in the opening fight
+# (";combat") a magic arrow, a fireball and mass sleep.
+spell @370,418,0;book: c,i,l,return,down,0x13b
+spells1 @370,418,0;book: c,i,m,y,return,c,q,l,return,c,v,l,return,c,i,s,return,return,c,i,m,return,return
+peer @370,418,0;book: c,v,w,y,return,return,esc,down
+arrow @307,352,0;book;combat: c,o,j,return,up,return,space,c,p,f,return,up,return,space,c,v,z,return,space
+# Things to read (BOOK.DAT): a sign, a book, a tombstone. A clock on the
+# wall (the game draws its hands on the tile). A harpsichord: on the ST
+# using it starts a tune and the digit keys stay commands.
+sign @345,372,0: l,up,return,return
+book @297,356,0: l,up,return,u,up,return,return,return
+tomb @351,369,0: l,up,return,return
+clock @300,351,0: l,up,space,space,space,up
+harp @383,403,0: u,up,1,2,3,esc,down
+# Two long wanders, 58 steps each: through Britain, and through a dungeon
+# level full of creatures fighting each other (a gazer putting them to
+# sleep, a corpser hitting bodies: the second found two faults the 40
+# scripts above had not, docs/PORTING.md).
+ramble @340,430,0: left,up,right,left,up,up,down,down,left,right,down,left,left,up,left,right,down,down,right,left,left,down,up,down,left,left,down,down,left,down,left,down,up,right,left,up,left,right,left,right,down,up,down,down,down,left,up,up,left,down,down,left,right,down,left,left,down,down
+ramble2 @62,16,1: right,right,right,right,right,right,down,down,right,right,up,right,down,up,right,left,down,up,right,up,up,up,right,right,right,up,up,right,up,down,right,up,right,up,up,up,down,down,right,up,right,left,right,right,down,right,down,up,left,right,up,up,up,right,up,left,right,right
+# Random scripts: commands and directions thrown together (in the opening
+# fight and in the dungeon), and spells thrown at whatever is there, in
+# the fight and at peace. Whatever they do, both games must do the same.
+monkey1: 1,space,tab,right,space,down,right,2,down,down,down,esc,up,right,up,return,down,return,esc,down,down,down,esc,left,down,left,up,b,left,0,down,down,up,esc,a,right,up,down,d,down,esc,left,return,left,g,up,left,esc,up,left,up,esc,up,right,left,4,down,up
+monkey2 @62,16,1: right,up,down,tab,up,right,down,2,down,return,right,esc,return,up,right,up,up,down,t,up,down,right,4,left,3,up,left,0x13e,down,left,up,tab,left,up,down,right,left,3,right,up,down,up,2,down,space,right,up,esc,up,tab,right,0x13d,up,esc,up,1,left,right
+magic1 @307,352,0;book;combat: right,c,i,j,return,space,c,i,f,return,return,right,down,a,right,left,c,v,l,return,left,return,up,up,c,a,j,return,return,c,a,f,return,up,return,c,i,s,return,down,return,up,right,c,i,y,return,down,return,d,right,right,c,i,m,y,return,right
+magic2 @370,418,0;book: c,i,s,return,left,c,w,o,return,a,right,return,u,left,left,c,e,p,return,up,return,c,i,n,p,return,down,return,c,a,s,return,up,return,c,w,j,return,return,up,c,w,j,return,right,space,right,c,o,p,y,return,right,return,up,d,right,return
+# On the water: boarding a raft and steering it, and leaving it; another,
+# left to the current. A horse that is not the party's. A moonstone looked
+# at, picked up and used.
+raft @498,245,0: u,right,right,right,down,down,left,up,up,u,left,left
+raft2 @493,144,0: u,up,up,up,right,right,down,left,space,space
+horse @200,233,0: u,up,up,up,right,right,u,down,down
+stone @503,360,0: l,up,g,up,0x13b,u,up
+# The mouse: after the "|", where it is and which buttons are down from the
+# n-th time the game looks at it (tools/oracle/keys.py). A click on the map
+# to walk; on the Look icon and then on the map; on a name for that member's
+# pack, and on into its pages; the button held down on the map; a talk
+# begun with a click. Then 16 random clicks, anywhere, either button: at
+# peace, in the throne room's fight from the saved game as it is, and there
+# again at peace.
+click @370,418,0: | 3:120,60,1 4:120,60,0
+mlook @370,418,0: | 3:64,184,1 4:64,184,0 8:104,88,1 9:104,88,0
+mpack @370,418,0: | 3:200,36,1 4:200,36,0 10:200,60,1 11:200,60,0
+mhold @370,418,0: | 2:140,88,1 12:140,88,0
+mtalk @340,426,0: t | 3:96,80,1 4:96,80,0
+mouse1 @370,418,0: | 3:24,184,2 5:24,184,0 9:229,20,1 11:229,20,0 15:8,190,1 16:8,190,0 17:183,114,2 20:183,114,0 21:273,139,1 22:273,139,0 24:302,78,1 25:302,78,0 27:250,10,1 30:250,10,0 31:83,38,1 34:83,38,0 38:56,185,1 40:56,185,0 44:16,191,1 46:16,191,0 50:269,78,1 51:269,78,0 52:138,35,1 55:138,35,0 59:15,128,2 62:15,128,0 66:51,183,1 67:51,183,0 69:96,155,1 70:96,155,0 71:139,41,1 74:139,41,0
+mouse2: | 3:109,130,1 4:109,130,0 5:82,23,1 8:82,23,0 11:52,35,1 12:52,35,0 15:225,29,1 16:225,29,0 17:262,93,1 18:262,93,0 20:79,30,1 23:79,30,0 26:82,154,1 27:82,154,0 29:161,81,1 30:161,81,0 32:19,28,2 33:19,28,0 37:213,94,1 39:213,94,0 41:120,184,1 43:120,184,0 46:58,186,2 47:58,186,0 49:157,165,1 50:157,165,0 53:250,170,2 54:250,170,0 55:249,102,1 56:249,102,0 57:90,47,1 59:90,47,0
+mouse3 @307,352,0: | 5:76,180,1 6:76,180,0 9:162,178,1 12:162,178,0 13:219,98,1 15:219,98,0 17:21,36,2 20:21,36,0 21:274,103,1 22:274,103,0 24:283,19,1 25:283,19,0 29:19,59,1 30:19,59,0 34:104,133,2 35:104,133,0 39:204,84,2 42:204,84,0 44:227,50,2 45:227,50,0 47:12,178,1 50:12,178,0 52:109,57,1 53:109,57,0 55:163,18,2 58:163,18,0 60:184,23,1 62:184,23,0 64:137,19,1 67:137,19,0 68:204,82,1 69:204,82,0
+# Things given to the Avatar for the test (tools/oracle/savegame.py: give=,
+# talk=, level=). The pack's first two cells hold what the Avatar has
+# already (the Orb of the Moons, an amulet); what is given follows.
+# A ship boarded with its deed and sailed about; boarded, sailed along the
+# dock, left again. The Orb used (Lord British having told of it): a red
+# moon gate, and through it to the castle. A torch lit, eight potions
+# drunk, a powder keg lit, a balloon made from its plans, filled, boarded
+# and flown, the fan turning the wind. A night's camp in the wilderness
+# (the two "rest" scripts above are refused: a fight, a town).
+sail @311,444,0;give=0x95.8: u,down,down,down,left,left,left,down,down,right,right,right,up,up,left,space,space,down,down,down,down,left,left,up,up,right,u,up
+land @311,444,0;give=0x95.8: u,left,left,u,up,up,right,u,down,down,right,u
+gate @370,418,0;talk=5.5: 0x13b,u,up,return,up,space,left,down,space | 3:256,40,1 4:256,40,0
+torch @370,418,0;give=0x5a*3: 0x13b,u,space,up,down | 3:288,40,1 4:288,40,0
+potions @370,418,0;give=0x113/0;give=0x113/1;give=0x113/2;give=0x113/3;give=0x113/4;give=0x113/5;give=0x113/6;give=0x113/7: 0x13b,u,u,u,u,u,u,u,u,space | 3:288,40,1 4:288,40,0 5:288,40,1 6:288,40,0 7:288,40,1 8:288,40,0 9:288,40,1 10:288,40,0 11:288,40,1 12:288,40,0 13:288,40,1 14:288,40,0 15:288,40,1 16:288,40,0 17:288,40,1 18:288,40,0
+keg @370,418,0;give=0xdf: 0x13b,u,space,space,space,space,space,space | 3:288,40,1 4:288,40,0
+balloon @370,418,0;give=0x10e;give=0x1a5;give=0x1a6;give=0x93;give=0x11c;give=0xd4: 0x13b,u,u,u,left,space,space,space,u,right,space,space,up,space | 3:288,40,1 4:288,40,0 5:80,80,1 6:80,80,0 12:304,40,1 13:304,40,0
+camp2 @312,310,0: r,2,return,space,up,up,space
+# Random again. Spells of all eight circles, the Avatar made level 8: at
+# peace, and in the throne room's fight. Nine random things in the pack,
+# and keys and clicks that use, look at, drop and move them.
+magic3 @370,418,0;book;level=8: up,c,q,c,return,return,c,k,m,c,return,return,up,d,up,c,a,x,c,return,return,left,up,c,w,o,return,c,v,w,y,return,c,v,s,l,return,right,return,b,down,c,i,n,g,return,c,c,h,return,left,left,b,u,right,space,space,space
+magic4 @307,352,0;book;level=8;combat: c,a,x,p,return,return,b,right,up,g,down,down,down,c,v,l,return,c,a,s,return,return,right,up,a,down,down,c,a,v,z,return,return,c,v,z,return,down,return,d,left,t,left,c,v,r,x,return,return,c,r,h,return,left,return,space,space,space
+pack1 @370,418,0;give=0x68;give=0x57;give=0x4a;give=0xd4;give=0x10e;give=0x9e;give=0x61;give=0x5c;give=0x9f: 0x13b,m,2,u,return,u,u,down,return,l,l,return,up,u,up,d,esc,2,u,u,right,u,return,u,right,right,u,u,return,up,u,return,u,esc,u,u,esc,left,u,down,left,u,esc,esc,u,left,down,u,1,l,down,down,u,right,u,up,u,2,down,m,left | 3:290,60,1 4:290,60,0 6:301,69,1 7:301,69,0 9:254,39,1 10:254,39,0 11:252,39,1 12:252,39,0 15:291,38,1 16:291,38,0 17:283,74,1 18:283,74,0 21:275,75,1 22:275,75,0 24:309,50,1 25:309,50,0 28:252,35,1 29:252,35,0 30:252,39,1 31:252,39,0 33:112,64,1 34:112,64,0 36:300,72,1 37:300,72,0 40:283,45,1 41:283,45,0 42:96,80,1 43:96,80,0 46:292,44,1 47:292,44,0 49:277,75,1 50:277,75,0 52:300,51,1 53:300,51,0 54:64,64,1 55:64,64,0 58:261,66,1 59:261,66,0 62:250,53,1 63:250,53,0 66:257,44,1 67:257,44,0 70:283,56,1 71:283,56,0 73:307,55,1 74:307,55,0 77:289,52,1 78:289,52,0 80:309,54,1 81:309,54,0 83:272,36,1 84:272,36,0 87:302,56,1 88:302,56,0
+pack2 @300,359,0;give=0x4a;give=0x98.33;give=0x113/4;give=0xb2;give=0x49/1;give=0x53*3;give=0x61;give=0x98.17;give=0x9b: 0x13b,right,u,left,down,space,l,down,m,up,u,esc,u,left,u,return,d,up,esc,u,up,d,esc,d,2,left,d,return,u,return,left,d,return,m,u,left,u,esc,u,return,u,right,u,esc,u,right,esc,u,up,u,u,2,esc,u,1,u,left,u,return,u | 4:258,39,1 5:258,39,0 9:292,51,1 10:292,51,0 12:308,51,1 13:308,51,0 15:292,72,1 16:292,72,0 18:290,41,1 19:290,41,0 21:275,50,1 22:275,50,0 24:64,64,1 25:64,64,0 28:255,37,1 29:255,37,0 31:288,43,1 32:288,43,0 34:112,128,1 35:112,128,0 38:270,40,1 39:270,40,0 41:307,75,1 42:307,75,0 45:301,42,1 46:301,42,0 48:299,61,1 49:299,61,0 50:128,80,1 51:128,80,0 53:259,39,1 54:259,39,0 56:266,56,1 57:266,56,0 59:64,64,1 60:64,64,0 62:267,59,1 63:267,59,0 65:80,96,1 66:80,96,0 69:80,96,1 70:80,96,0 72:64,128,1 73:64,128,0 74:287,67,1 75:287,67,0 78:285,59,1 79:285,59,0 81:277,52,1 82:277,52,0 84:299,44,1 85:299,44,0 87:303,72,1 88:303,72,0
+# Words typed and compared without regard to case: a man who asks the
+# Avatar's name (Moll, for the test) and is told it; a rune's mantra, with
+# no shrine by; a wish at a fountain (carried, for the test). A shrine
+# freed: the rune of Compassion and its mantra beside the moonstone, and
+# the stone taken. The party at one hit point each: killed in the throne
+# room and raised by Lord British.
+myname @731,680,0;name=Moll: t,up,return,space,m,o,l,l,return,space,j,o,b,return
+mantra @370,418,0;give=0xf2: 0x13b,u,a,h,m,return,space,up | 3:288,40,1 4:288,40,0
+wish @370,418,0;give=0xea: 0x13b,u,Y,f,o,o,d,return,space,up | 3:288,40,1 4:288,40,0
+shrine @503,360,0;give=0xf3: 0x13b,u,m,u,return,space,g,up,space,down | 3:288,40,1 4:288,40,0
+death @307,352,0;combat;hp=1: space,space,space,space,space,space,space,space,space,space,space,space
+# Talks: the party stood before somebody, and a dozen of that person's own
+# keywords (out of CONVERSE.A and .B) said in a random order. Lord
+# British, a merchant, Lord Antonio of New Magincia, and others.
+talk5 @307,349,0: t,up,return,o,r,b,return,e,n,d,return,t,h,a,n,return,s,h,r,i,return,w,i,z,a,return,c,e,n,t,return,l,i,o,n,return,f,r,a,g,return,e,n,c,h,return,b,u,r,d,return,t,o,m,b,return,n,a,m,e,return,b,e,a,k,return,m,a,n,t,return,b,y,e,return
+talk32 @316,354,0: t,up,return,d,i,n,e,return,a,d,v,e,return,l,i,f,e,return,r,o,a,s,return,r,o,m,a,return,p,e,p,p,return,m,a,j,e,return,n,a,m,e,return,h,e,a,r,return,c,a,s,t,return,g,u,e,s,return,p,r,e,s,return,p,l,a,c,return,c,o,o,k,return,b,y,e,return
+talk92 @731,680,0: t,up,return,h,o,b,b,return,n,return,n,e,w,return,r,u,n,e,return,h,u,m,b,return,t,r,i,c,return,y,return,c,h,e,e,return,h,u,m,i,return,n,o,return,y,e,s,return,m,a,n,t,return,n,a,m,e,return,s,t,a,r,return,b,y,e,return
+talk19 @340,426,0: t,up,return,l,o,v,e,return,s,e,a,return,s,o,n,g,return,j,o,b,return,r,h,y,m,return,d,o,v,e,return,n,return,s,h,o,r,return,n,a,m,e,return,y,return,a,r,t,a,return,s,i,n,g,return,b,y,e,return
+talk54 @171,148,0: t,up,return,f,r,i,e,return,b,u,y,return,k,i,n,g,return,b,e,n,return,f,o,r,e,return,y,return,a,l,o,n,return,b,i,g,return,j,o,b,return,n,a,m,e,return,n,return,l,o,g,return,w,a,r,return,w,o,o,d,return,b,y,e,return
+talk105 @358,624,0: t,up,return,s,h,o,r,return,w,o,o,l,return,s,e,l,l,return,s,h,e,e,return,g,r,i,s,return,p,i,e,return,a,r,b,e,return,m,a,r,i,return,m,o,t,h,return,h,e,n,d,return,n,a,m,e,return,n,return,y,return,j,o,b,return,b,y,e,return
+# Dungeons, with the party's belongings (savegame.py moves them along),
+# a spellbook and level 8: random spells on levels 1, 3 and 5. One casts
+# the spell that negates magic: its storm of random dots is the one thing
+# on the map the screens are not compared for.
+deep1 @139,26,1;book;level=8: down,down,c,a,f,return,left,return,b,right,down,c,g,h,return,return,t,return,up,up,c,a,o,return,up,return,b,down,c,q,c,return,left,return,c,v,a,x,e,return,up,return,c,a,x,c,return,up,return,right,t,up,down,c,o,j,return,left
+deep3 @120,18,3;book;level=8: c,i,j,return,return,t,left,c,i,w,return,return,c,v,c,return,up,a,right,right,down,g,down,c,p,y,return,down,return,c,i,j,return,return,space,right,return,c,i,q,y,return,return,c,i,z,return,return,c,i,n,p,return,right,return,space,up,return
+deep5 @112,152,5;book;level=8: c,k,d,y,return,return,left,c,a,s,l,return,down,return,c,v,p,f,return,left,return,c,r,h,return,right,return,up,c,a,j,return,down,return,left,c,v,r,p,return,right,return,up,c,i,q,y,return,right,return,c,v,l,return,right,return,space,space
+# Two camps of nine hours and a walk in the dark. The keys that are not
+# commands: Control-V (the version, the ST's), Control-Z twice (sound off
+# and on), Control-H twice (help).
+night @312,310,0: r,9,return,space,r,9,return,space,up,up,left,left,down,space,l,up
+ctrl @370,418,0: 22,26,26,8,8,space
+# Something on the map the Use command knows, looked at, used, and what
+# else comes to hand (random_script.py world): in a storeroom, by a farm.
+world2 @923,500,0: l,up,u,up,return,2,u,up,2,u,up,a,up,3,left,space,m,up,n,y,g,up,return,1,esc,space
+world5 @176,151,0: l,up,u,up,n,right,u,up,t,up,down,m,up,esc,right,d,up,1,down,u,up,right,up,y,space
+# Long walks with the game saved and restored at random on the way
+# (random_script.py saves): across areas on the surface, and in a dungeon.
+saves1 @326,419,0: down,down,down,down,down,down,down,down,down,down,down,down,g,left,up,up,up,up,up,up,up,up,up,up,a,right,down,down,down,down,a,right,up,up,up,up,up,up,up,up,up,up,0x13,y,down,down,down,down,down,down,down,down,down,down,down,down,left,left,left,0x13,y,up,up,up,up,up,up,up,up,up,0x12,y,right,right,right,0x12,y,right,right,right,right,right,right,right,right,right,right,0x12,y
+saves4 @62,16,1: down,down,down,down,down,down,down,0x13,y,right,right,right,right,right,right,right,right,right,right,0x13,y,up,up,up,0x13,y,left,left,left,0x13,y,left,left,left,left,left,left,left,g,left,down,down,down,u,left,down,down,down,down,down,0x13,y,left,left,left,left,u,right,down,down,down,down,down,0x13,y,left,left,left,left,left,left,left,left,left,left,left,left,left,left,left,left,left,left,0x13,y
+# The clock set for the test (savegame.py time=): three minutes to nine in
+# Britain, and everybody's schedule turning over; three minutes to
+# midnight at the shrine of Compassion, the moongate that opens there, and
+# through it to the shrine of Honor.
+nine @340,430,0;time=8.57: space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space,space
+moongate @503,361,0;time=23.57: space,space,space,space,left,up,up,up,right,space,down,space,up,left
+# A talk about buying, 200 gold pieces in the pack, at ten in the morning
+# (random_script.py buy): a cheese is bought for five of them.
+buy @359,612,0;give=0x58*200;time=10.0: t,up,return,space,b,u,y,return,c,h,e,e,return,1,m,i,l,k,return,y,b,u,y,return,space,b,u,y,return,return,y,2,2,b,u,y,return,n,return,m,i,l,k,return,w,o,r,d,return,m,i,l,k,return,n,return,n,return,y,b,u,y,return,y,return,2,2,y,return,y,return,return,n,return,2,return,return,n,return,return,b,y,e,return
+# The end of the quest: the Vortex Cube with the eight moonstones in the
+# pack, the two lenses put where they belong beside the Codex
+# (savegame.py cube, put=), and the cube used. "The Codex has vanished!":
+# there both games wait for a key, and the ST's next step is another
+# program, the ending.
+codex @923,854,0;cube;put=0x18a@921,851;put=0x18c@925,851: 0x13b,u | 3:288,40,1 4:288,40,0

@@ -1,0 +1,484 @@
+# How the game got here, and how to keep it honest
+
+The game in `src/game` is the MS-DOS game's C source, compiled for the
+65816 by fcc, made to behave as the Atari ST game does, and checked against
+the ST game running in an emulator. This says how each of those works.
+
+## The source
+
+`../ultimavi-decomp/reference/u6-decompiled/SRC` is Ergonomy Joe's
+reconstruction of the MS-DOS `GAME.EXE`: C that Turbo C 2.0 compiles back
+to nearly the original program. The ST's `GAME.PRG` was built from the same
+source (the decompilation pairs 522 of its 653 functions with it), so this
+is the nearest thing to the game's source there is.
+
+`tools/u6/import_pc.py` copied each file into `src/game` once, changing
+only line endings. Every edit since carries a comment with `IIGS:` and a
+reason, so
+
+    diff <(tr -d '\r' < SRC/seg_1184.c) src/game/seg_1184.c
+
+shows how far a file has moved. Most have barely moved: 12 of the 18
+modules differ in under 5 lines, and `seg_1100.c` (the view builder) and
+four others not at all.
+
+| File | What it is | State |
+|---|---|---|
+| `seg_101C.c`, `seg_1100.c`, `seg_1184.c` | map, visibility and view, objects | the MS-DOS source, a few lines changed |
+| `seg_0A33.c`, `seg_0C9C.c` | game loop and time; console, status display, input, load/save | changed where the ST differs or files are read |
+| `seg_155D.c` .. `seg_3200.c`, `seg_3522.c`, `seg_356A.c` | status pages, talk, spells, NPCs, combat, use, eggs, effects, camping, tables | the MS-DOS source nearly as it is |
+| `seg_0903.c` | start-up | rewritten: `GameMain` follows the ST's `main` |
+| `music.c`, `disk.c` | in place of `seg_2F1A.c`, `seg_32C3.c` | silent music, no floppy prompts |
+| `bss.c` | in place of `BSS.ASM` | the globals, as C |
+| `osi.c`, `gamefile.c` | IIGS only | files and random numbers; the ST's file records |
+| `u6.h` | the game's header | adapted (see its first comment) |
+
+Function names are the MS-DOS source's (`C_1100_0306`). The ST
+decompilation gives many of them readable names (`BuildMapView`);
+`docs/function_map.csv` joins the two.
+
+## What had to change, and why
+
+**The compiler.** fcc takes old C well (implicit `int`, K&R parameters,
+struct arguments), with gaps that `docs/TOOLCHAIN.md` lists. The ones that
+shaped the port:
+
+- *Structs are padded.* The game's 3-byte position is 4 bytes in memory, a
+  schedule entry 6 (5 in the file), an object record 10 (8). Nothing can be
+  read from or written to a file as a struct.
+- *One struct assignment is compiled wrongly*, silently. Positions are
+  copied with `CoordCpy` where a table or a record is involved.
+- *All globals share one 64 KB bank.* The MS-DOS game had the same limit
+  and kept its big tables behind far pointers; the five object tables
+  (33 KB) join them here (`bss.c`).
+- *A struct argument needs the function's prototype.* `AddObj`, which
+  makes an object at a place, takes the place as a struct, and the MS-DOS
+  source declares it nowhere. fcc then passes the struct's address, and
+  the object is made of stack contents, somewhere. It also ends without
+  a `return`, its callers taking the new object's number from the
+  register the last call left it in; fcc returns 0 there. So until this
+  was found, a red moon gate was object 0 and nowhere near, and so was
+  everything else the game makes out of nothing in another source file:
+  a campfire, a spell's field, a balloon. None of the first 58 scripts
+  made one (the two that "rest" are refused, in a fight and in town).
+  `u6.h` now declares it and `seg_1184.c` returns the number, and
+  `tools/check_game_source.py` (in `make test-host`) looks for both
+  faults in the whole source: there is no other.
+- *Strings compared without regard to case were compared wrongly*, by
+  two faults at once. The conversation interpreter keeps a string's
+  address on its stack of longs by way of `(int)`, which here drops the
+  bank; and the engine's `stricmp` called `tolower(*a++)`, a macro in
+  FGX's library that reads its argument more than once. So a mantra was
+  never right, a wish at a fountain never granted, and a man who asks
+  "is that thy name?" answered by what lay in bank 0. Found by talking to
+  everybody: `tools/check_game_source.py` now looks for both forms.
+- *A pointer is 4 bytes and does not fit an `int`.* Functions that return
+  one are declared so (`GetTileString`, `GetObjectString`); the MS-DOS
+  source lets them default to `int`.
+
+**The ST's files.** The ST kept the MS-DOS file layouts but stores every
+16-bit number high byte first; the 65816 is little-endian like the PC. So
+words are swapped as they are read and written, and records unpacked
+(`gamefile.c`). Byte-packed positions and the LZW length are the same on
+all three machines. Not yet audited: the 4-byte offsets at the heads of
+`PORTRAIT.*`, `CONVERSE.*` and `BOOK.DAT` (`seg_2FC1.c`), which nothing
+has exercised.
+
+**Where the ST differs from MS-DOS.** The ST is the reference. Found so
+far, each marked in the source:
+
+| Where | MS-DOS | ST, and here |
+|---|---|---|
+| Text colours `D_2A54`, `D_2A56` | `0x31`, `0x48` (VGA) | 15, 6 |
+| `GetTileString` | reads `LOOK.LZD` into the scratch buffer on every call | reads it once and keeps it |
+| `DrawMapArea`, the copy to the screen | draws the mouse pointer into the back page first | hides the pointer, copies, shows it (here: keeps it out of the cells that change) |
+| `PaletteAnimation` | rotates VGA palette entries | steps the tile overlays' frame (`GR_27`) |
+| Random numbers | (its own) | seed x 65539, high word, as `GAME.PRG` text+0x308 |
+| Pixmaps (`GR_18`) | 256 colours | drawn through the ST's 256-to-16 table |
+| `OSI_delay` | waits | does nothing |
+| Calls with two random arguments (`seg_2E2D.c`, `seg_0A33.c`) | last argument drawn first | first argument first (the compilers differ; see below) |
+| `GR_4E` | a driver call | nothing (a lone `rts`) |
+| Using an instrument (`C_27A1_335A`) | the digit keys play notes until another key | a tune starts (song 13); no keys are read |
+| Shores (`GR_3F`) | (driver) | water shows through tiles 16-47, following its animation |
+
+More will turn up. Two ways to look for them besides playing: the
+decompilation notes, for each function it pairs with the MS-DOS source,
+how many of the routines it calls match (`callees 13/14` in
+`decomp/GAME.c`); the 43 where they do not all match have been read, and
+instruments were the one real difference among them. And
+`tools/oracle/compare_data.py` (`make test-data`) compares the tables
+the ST program starts with against the build's, for the 178 variables the
+decompilation has named and typed on both sides: all equal (the text
+colours above were the only ones that were not).
+
+**Order matters, down to the random numbers.** The game draws a random
+number for nearly everything, from one generator, so two machines only
+stay in step if they make the same draws in the same order. Three things
+broke that, each found by playing the same keys on both
+(`tools/oracle/play_test.py`, below):
+
+- *Music.* The port is silent, but choosing a song is not: `MUS_09A8`
+  picks among four at random. `music.c` keeps the choosing and drops the
+  playing.
+- *Argument order.* fcc works out a call's arguments last to first, as
+  Turbo C did; the ST's compiler first to last. Where two arguments each
+  draw a number (`AddInvObj(D_28A3[OSI_rand(0, 2)], ..., OSI_rand(1, 10),
+  ...)`) a monster carried something else. The source has three such
+  calls; each now draws in statements of its own. (Operands are worked out
+  left to right by both.)
+- *Keys.* Both originals, asked for a command, read every key already
+  typed and act on the last. `src/engine/kbd.c` does the same.
+
+Two more were the port's own doing, and both showed only in a long wander
+through a dungeon where creatures fight each other:
+
+- *`OSI_rand` is an `int`.* The game's source has no declaration of it
+  and compares what it returns with numbers that can be negative
+  (`GetInt(a) / 2 + 15 - GetInt(b) > OSI_rand(1, 30)`, the test of wits
+  behind every sleep and charm). The port's header had declared it
+  `unsigned`; every such comparison went unsigned, and a dull creature
+  never lost one.
+- *An index below 0.* The game asks for a creature's class flags
+  (`IsMonster_0080(GetMonsterClass(...))`) without looking whether it is
+  in a class; for most people, and for a body, the class is -1 and the
+  flags are the two bytes before the table. On the ST those are the end
+  of the table before it. fcc indexes a global array with `abs,X`, and
+  X = $FFFE takes that into the next bank: a byte of code, different in
+  every build. `MONSTER_flags` (`seg_3522.h`) now answers what the ST
+  reads. Nothing else in the scripts indexes below 0:
+  `tools/run_game.py --guard` has MAME watch the bank after the data
+  segment for it, and the play tests run with that on.
+
+**Where the port is deliberately not the ST.** Each is a fault of the ST
+program's that the IIGS has no reason to copy:
+
+- A missile's picture (`GR_33`, `src/engine/sprite.c`). The ST's routine
+  unpacks the tile's mask from its first stored line, but its colours from
+  line 0, so any missile whose tile does not start at the top (most do
+  not) is drawn in its right shape, in black. Here it has its colours.
+  The shapes and the turning are the ST's, checked pixel for pixel.
+- A missile that never moves (`Missiles`, `seg_2FC1.c`). Web sends nine
+  to the cells around its target; one whose cell is the caster's own
+  has no way to go, its screen position is never set, and it is drawn
+  where the stack happened to say. The ST's sprite routines do not
+  check: in Hatari the original dies there with an address error, cast
+  on or next to the caster. `src/engine/sprite.c` draws nothing off the
+  screen, so here the spell works. (A test that casts it there cannot
+  be compared: `play_test.py` says the ST run failed.)
+- A half-width tile at an odd 8-pixel position (`docs/TILE_FORMAT.md`).
+
+And one fault of the game's that the port keeps, because the ST has it
+too: a telescope used from the pack takes the map to "where the
+telescope is", which for a carried thing is the corner of the world, and
+if the question "Direction-" is then not answered with one, the map is
+left there. Neither game recovers (`C_27A1_5A97`). A telescope on its
+stand, which is where the game puts them, works.
+- The third byte of a contained object's position, in an object file and
+  in memory after it, is whatever the stack held, on the ST and MS-DOS
+  (the ST has had 0, 2 and 7 there, by what it did before); 0 here.
+  Nothing reads it, and the comparisons of files and of variables leave
+  it out.
+
+**The mouse.** The game's own mouse code is the MS-DOS source's, and the
+ST's is the same; under it, `src/engine/mouse.c` has the calls it makes
+(`MOUSE_SERVE`, `MOUSE_SHOW`, `MOUSE_HIDE`, `MOUSE_POINTER`). On the ST
+an interrupt moves the pointer every frame. Here the pointer is the
+system's cursor, as in the Monkey Island port: the ten pointers, which
+are pictures inside `GAME.PRG` (`tools/u6/pointer.py`), are made into
+QuickDraw II cursor records, `MOUSE_POINTER` is SetCursor, and the Event
+Manager moves the cursor at interrupt time whatever the game is doing.
+Three things follow from a pointer that moves by itself:
+
+- The game draws straight into the screen's memory, and so does
+  QuickDraw when it moves the cursor, so the two must be kept apart.
+  The MS-DOS source asks whether the pointer is in the rectangle it is
+  about to draw (`CON_mouseOffAt`, `MOUSE_IN_AREA`) and hides it if so,
+  which is no good when it may move in a moment later; the ST hides it
+  every time. Here `CON_mouseOffAt` is QuickDraw's ShieldCursor (TN
+  #34, `mouse_keep_out`): the cursor is taken off the screen only if it
+  is in the rectangle or comes into it, and `CON_mouseOn` is
+  UnshieldCursor. `HideMouse` is HideCursor. They nest by a count, as
+  on the ST (a shield inside a shield that does not cover it hides).
+- The map is copied to the screen many times a second, and the game
+  takes the pointer off the whole map window for each (a tenth of the
+  time, measured, wherever on the map it was). The copy is done a run
+  of changed cells at a time (`view_show`), and the pointer is kept out
+  of each run only: it is gone only when what is under it changes
+  (`tools/run_game.py --sample` counts the frames it is there).
+- Clicks come from the Event Manager's queue (GetNextEvent), not from
+  the button's state when the game looks: `mouse_input`, which the
+  game's input loop calls, shows the game the last press made since it
+  last asked, where it was made. So a click during the creatures' turns
+  counts, as a key typed then does (and like the keys, only the last);
+  one made more than three seconds before the game asks is forgotten.
+  A press with Open-Apple or Option held is the ST's right button.
+
+`MOUSE_SERVE`, which the game calls all the time it waits or draws
+(and, added here, once for every creature's turn), still reads the
+position once a frame for the game's `Mouse` record and has the game
+choose the pointer for the place (`C_0C9C_01FB`, as the ST's interrupt
+does). Near the top and left edges the ST holds the pointer's picture
+on the screen; QuickDraw cuts it off.
+What the game makes of the mouse is compared with the ST like the keys
+("In play", below). `make test-game` also clicks on the map through
+MAME's own mouse, which is the only test of the path from the Event
+Manager; `tools/run_game.py --mouse` is how to try more of that.
+
+**A failed write.** `src/game/osi.c` reports a short write to the game's
+own handler, as MS-DOS did, and the game takes it for a full disk: it
+asks whether to save and go on or to restore, and does either with the
+files it has (it keeps a second copy of every area's objects until a
+save is whole, a floppy's precaution). `tests/game/failed_write.py`
+makes the third write of a save fail (`tools/run_game.py --fail-write`:
+a fault the test file switches on in `src/platform/iigs/pfile.c`),
+answers "save", and checks that the game goes on and that all 70 files
+of the saved game are whole. Nothing here can fill MAME's volume for
+real, and the ST has no counterpart to compare with.
+
+**The keyboard.** The game's key codes are the PC's on both originals
+(ASCII, or $100 and a scan code), and `src/engine/kbd.c` makes them from
+Event Manager key events. This keyboard has no function keys and no
+Alt: Open-Apple with a digit is F1 to F10 (a party member's pack, the
+party), Open-Apple with a letter is Alt with it. The quit prompt is the
+one text that is neither original's: the ST asks "Exit Game (Y)es,(N)o
+or (R)eboot?" and resets the machine on R; here it is "Exit Game (Y)es
+or (N)o?", and Y goes back to the system that started the game.
+
+**What is not the game's.** `src/engine` and `src/platform` are the IIGS
+underneath: the screen and tile blitter, the graphics calls (`gr.h` maps
+the source's `GR_xx(...)` driver calls to functions), sprites, the map
+view's cache, LZW, the keyboard and mouse, far memory, GS/OS files.
+
+## Checking against the ST
+
+`tools/oracle/st_frame.py` runs the original `GAME.PRG` in Hatari, forces
+its random seed, stops it at a named point and saves all of its memory.
+`tools/run_game.py --seed --stage --state` does the same to the IIGS
+program in MAME. `tools/oracle/compare_state.py` compares 64 of the game's
+variables between the two (`tools/oracle/state_vars.py`): every object's
+status, position, type, amount and list link; the NPCs' statistics; the
+loaded map area and its visibility and light; the view the game built; the
+tile tables; and the random seed itself, which only agrees if both made
+the same number of random choices.
+
+| Stage | Point | Result |
+|---|---|---|
+| 1 | saved game loaded, objects and map streamed in, eggs hatched | all 64 equal |
+| 2 | NPCs initialised, time advanced: ready for the first command | all 64 equal |
+| 0 | waiting at the first prompt | equal but for what idle animation changes |
+
+At stage 0 the whole screen is also the ST's, pixel for pixel, except the
+animation phase of six map cells.
+
+This is how the miscompiled struct assignment was found: the first
+comparison showed 4 KB of globals overwritten with object positions,
+starting at `&ObjPos + 2 * 0x101`.
+
+### In play
+
+`tools/oracle/play_test.py NAME KEYS` plays a key script on both. The keys
+go into the ST's own keyboard buffer (and one branch of its key routine is
+patched so that it takes them one at a time), and into a queue on the
+IIGS (`DATA/U6TEST`, read by `src/engine/main.c`). Both start from the
+same random seed; `--at X,Y,Z` starts both from a copy of the saved game
+with the party moved there and at peace (`tools/oracle/savegame.py`,
+which can also give the Avatar a spellbook, any object, a level, a name
+or something learned in a conversation, set the party's hit points, or
+put a party member under a spell), since the original save opens in the
+middle of a fight in the throne room. The party's belongings go along:
+the game files them with the objects of the area the party was saved in
+and finds them only when that area is loaded, so the tool moves them to
+the destination's object file. (Until it did, every test far from
+Britain was played empty-handed.) When both are idle again it compares:
+
+- the variables, as above, and the random seed as it stood when the
+  script's last key had been obeyed (from then on the idle animation
+  draws numbers, a frame of it for every time the game asks for a key
+  and there is none);
+- the screens, pixel for pixel, leaving out only what animates by itself:
+  map cells with animated tiles or with people stepping on the spot, the
+  prompt's cursor, and the random dots that fall over the map while
+  magic is negated (`compare_screen.py`);
+- the outlines of the sprite pictures left from the missiles that flew;
+- every file in the game's `SAVEGAME` folder, byte for byte: the objects
+  of areas the party left, and games saved by the script.
+
+`tests/play/scripts.txt` is the matrix `make test-play` runs, 94 scripts:
+walking, passing, look, attack, get, drop, move, use (a door, a bed, a
+chest, a ladder down a level, a ship, a raft, a horse, a moonstone, a
+harpsichord), reading (a sign, a book, a tombstone), talk, a whole conversation, rest
+and camping, breaking off the fight and fighting it to the end, solo
+mode, the status pages, a dungeon level with monsters hatching, the
+coast, a walk that swaps map areas, an hour's wait in town, people
+cursed, protected and invisible, ten spells (the Avatar given a
+spellbook and reagents for it), saving, and saving then restoring, at
+peace and mid-fight, two wanders of 58 steps, through town and through
+a dungeon, four scripts of random keys (commands, and some thirty
+spells cast at whatever is there), eight of mouse clicks (on the
+map, the icons, the names and the pack, and three of random clicks
+anywhere), and twelve that start with something the saved game's
+Avatar lacks: a ship's deed (boarding, sailing, landing), the knowledge
+of the Orb of the Moons (a red gate, and through it), a torch, potions,
+a powder keg, the makings of a balloon (made, boarded, flown, the wind
+turned with the fan), a camp in the wilderness, level 8 (random spells
+of all eight circles, at peace, in a fight and on three dungeon
+levels), nine random things in the pack with random keys and clicks to
+use them, the Avatar's name told to a man who asks it, a mantra, a
+wish at a fountain, a shrine freed and its moonstone taken, the
+party killed and raised, six conversations made of the other
+person's own keywords in a random order, two nights camped through and
+a walk in the dark, nine o'clock in Britain with everybody's schedule
+turning over, the moongate that opens at midnight by a shrine and
+where it leads, the keys that are not commands, two things on the map
+poked at, two long walks with saves and restores on the way, and a
+cheese bought for five gold pieces, and the end of the quest: the
+Vortex Cube used before the Codex with both lenses in place. All agree.
+
+Most of what was wrong was found by scripts nobody wrote.
+`tools/oracle/random_script.py` makes them: random moves and commands,
+random spells, random clicks, random things in the pack and random uses
+of them, a talk with any of 47 people out of that person's own
+keywords, and something on the map that can be used (a door, a lever,
+a cow, a loom: 61 kinds in 537 places with room to stand) looked at,
+used, pushed and pulled; long walks with the game saved and restored
+at random on the way; a walk from anywhere in the world with room to
+stand; and a talk with a merchant about buying, gold in the pack. More than 300 of them have been played on both machines
+beyond the ones kept in the file; the ones that parted the two are in
+it. To cover new ground, think of a new kind of random script before
+writing scripts by hand.
+
+A script is at most 96 keys, the ST's key buffer. `tools/oracle/
+play_chain.py` gets further: each link is a random script that ends by
+saving the game, and the next starts both machines from that saved game
+(`play_test.py --from`), which the comparison has just shown to be the
+same bytes on both. The clock runs on, schedules turn over, what was
+dropped stays dropped: a difference that needs a thousand keys to show
+can show.
+
+A script can have a mouse as well: `play_test.py NAME "KEYS | 3:120,60,1
+4:120,60,0"` (`tools/oracle/keys.py`). The game asks after the mouse for
+its commands in one place, at the top of its input loop (`CON_waitInput`,
+`seg_0C9C.c`), once each time round, and what the mouse does is given
+by the number of times it has asked: here the left button goes down at
+(120, 60) the third time and up the fourth. On the ST a breakpoint at
+that call (text+0x4f1a) writes the position and the buttons where the
+keyboard processor's packets would have put them; on the IIGS the call
+is `mouse_input` (`src/engine/mouse.c`), which takes them from the test
+file in place of the Event Manager. Counting the game's own looks, not
+time, is what makes the two machines see the same click at the same
+moment, whatever their speeds. The rest of the comparison is the same.
+
+When two runs part, the quickest way to the cause is the first random
+number one drew and the other did not. `st_frame.py capture --trace-rand
+FILE` has Hatari print the stack at every call of the ST's `OSI_rand`;
+the IIGS program at stage 3 keeps the arguments of every draw
+(`run_game.py --far-dump osi_rand_log:32768:FILE`); and
+`tools/oracle/rand_trace.py` shows where the two lists first differ and
+which ST code made the call. Bisecting the key script first
+(`play_test.py` on shorter and shorter prefixes) keeps the lists short.
+
+When `play_test.py` says the ST run failed, the original never came to
+rest: it has crashed (Web, above) or goes round for ever (the telescope).
+`st_frame.py capture --at-vbl N`, with the same keys, takes its snapshot
+at that vertical blank wherever the game is, and `st_screen.png` shows
+the panic or the last thing said; run the IIGS side alone
+(`tools/run_game.py --stage 3 --keys ...`) to see whether it does the
+same.
+
+The IIGS program stops for good once it has been idle a few rounds
+(`--stage 3`), so that its memory is read between redraws and not half
+way through one. As it stops it says whether any block of far memory
+was taken a second time during play (`src/engine/farmem.c`: there is no
+`far_free`, so that would be a leak), and `play_test.py` fails the
+script if it did. None has: the game takes its memory at start-up, and
+its look text when first asked what something is.
+
+`make test-st` runs all of it, four scripts at a time (`JOBS=`: each is
+a Hatari run and then a MAME run, and they share nothing). When
+something new is brought up, add a script that reaches it rather than
+trusting the screen.
+
+## The ending
+
+`END.PRG` is the third of the ST's programs: its loader runs it when
+the game ends, with the time the quest took. Here it is `Ending`
+(`src/ending/ending.c`, `END.PRG`'s `main` and `ShowMessage` read from
+the decompilation), and the game quits into it (`C_0903_0A1E`; GS/OS
+starts the program named in QuitGS's block), leaving the time in
+`DATA/ENDTIME`. There is no MS-DOS source for it; there is not much of
+it either. It stands on `src/cine`, which is what `END.PRG` and `U.PRG`
+share on the ST: a library of masked shapes (`END.NEW`: LZW, then
+planes; `tools/u6/shapes.py` turns it into `END.GS`, rows as the screen
+has them), a hidden page that is composed and copied or dissolved onto
+the screen, and text set justified in a proportional font (`U6.SET`).
+The words, the palette and the number words are taken out of `END.PRG`
+when building (`tools/u6/endtext.py`).
+
+It is checked as the game is, against the original, and here the whole
+of it can be: nothing in the ending depends on time or on chance (it
+fills a table of stars at random and never looks at it again), only on
+when a key is pressed. Both programs ask "was anything pressed?" in one
+routine (`PollInput`; `cine_poll`), once for every frame they draw and
+round and round while they wait, so a test says "yes" at the n-th
+asking on both and takes a picture of the screen at that moment
+(`tools/oracle/st_ending.py`, a breakpoint in Hatari; `cine_script`).
+`make test-ending` does it three ways: a key every 150 askings, which
+lets each scene settle; keys at awkward moments, in the middle of what
+moves; and the IIGS started not in the ending but in the game at the
+end of the quest, so that the hand-over and the time are in it. All the
+pictures, 61 of them, are the ST's pixel for pixel, with its colours.
+
+Two things are not END.PRG's: a time longer than 29 of anything is
+written in figures (the ST has words up to twenty-nine and prints what
+lies behind its table), and the dissolves take their pixels in another
+order (the same picture when done, which is all a test can see).
+
+## Speed
+
+fcc's code is slow (`docs/TOOLCHAIN.md`), and the game's logic is all of
+it. `tools/run_game.py --profile N` samples the program counter once a
+frame and names the functions; what the samples point at goes into
+assembly, the C staying beside it as the definition (`#ifdef OBJ_C` in
+the game's source; `make GR=c` builds with all the C), and `make test-st`
+is run with the assembly, so each routine is held to what the ST does.
+
+In assembly so far: in `asm/gr_blit.s` the tile blitter, the page and
+row copies, the sprite loops and the per-cell mouse call; in `asm/objlist.s` the walks along the object list (`NextArea`,
+`NextLoc`, `C_1184_02FA`, `C_1184_2ECC`, the search of `C_1184_19AA`),
+the sight flood fill (`C_1100_0131`) and the first passes of the view
+builder, three parts of `ShowObjects`, the scan for the next actor to
+move, `GetMonsterClass`, `COMBAT_getCathesus`, the walk through the
+tile-name table, and the map view's cell signatures.
+
+The map view is the one place where the port does not do what the ST
+does, only shows the same: the game draws all 121 cells, the frame and
+the whole window after everything that happens, and here a cell that
+already shows what is about to be drawn is skipped, and only cells that
+were drawn are copied to the screen (`src/engine/viewcache.h`). Whatever
+else draws on the back page or in the window makes the cache forget. The
+play tests run with its check on: at every redraw each cell is drawn
+afresh on a spare page and compared with both pages.
+
+| In MAME | First build, 2.8 MHz | Now, 2.8 MHz | Now, 16 MHz (ZipGS) |
+|---|---:|---:|---:|
+| A step, party of four following | 2.1 s | 1.15 s | 0.23 s |
+| Four turns of the opening fight | 135 s | 61 s | 10.6 s |
+
+(`tools/run_game.py --stage 4 --keys ...` with and without the keys; the
+difference in frames.) What is left is spread thin: the combat AI
+(`COMBAT_canSee`, `COMBAT_pickOpponent`) is a tenth of a fight, then
+`DrawMapArea`'s loop, `ShowObject`, text and the animation tick at 3 or
+4 percent each.
+
+## What is missing
+
+- Sound, by plan.
+- Character creation and the introduction: another program on the ST
+  (`U.PRG`), deferred by the plan. `src/cine` is what it would stand on.
+- Untried: most of the quest, most of what is for sale (random talks
+  about buying with 28 merchants agree; one of them sold something),
+  skiffs, much of the world (random conversations with 47 of its people
+  agree, 50 of its doors, levers and beasts were poked at, and 24 walks
+  started from random places).
+  What the play matrix covers is listed above; what it does not, nobody
+  has seen work, and the fault in `AddObj` shows what that can hide.
