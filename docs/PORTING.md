@@ -433,6 +433,10 @@ written in figures (the ST has words up to twenty-nine and prints what
 lies behind its table), and the dissolves take their pixels in another
 order (the same picture when done, which is all a test can see).
 
+`tools/oracle/ending_test.py --timing [--slow] [--paced]` and
+`st_ending.py --timing` say how long each step of a script takes on
+either machine ("Speed", below).
+
 ## The introduction
 
 `U.PRG` is the first of the ST's programs: the opening scenes, the main
@@ -453,16 +457,16 @@ program's own:
 - *Two pages.* The ST shows either of two pages of memory and draws on
   the other, or sometimes on the one showing. The IIGS shows one place,
   so both pages are memory and the screen is kept a copy of the one
-  "showing": all of it on a flip, the rectangle just drawn when the
-  program draws on the showing page.
+  "showing": what of it differs on a flip ("Speed", below), the
+  rectangle just drawn when the program draws on the showing page.
 - *Shapes.* `GR_drawShape` cuts a shape off exactly at the page's left
   and right and top, and below the bottom of the surface it is given
   (its other sides do not count); read from the 68000 code, which works
   in words of 16 pixels and still comes out exact. The libraries are
   converted when building (`tools/u6/shapes.py shp`) to the screen's
-  layout, pixels and mask apart; a shape at an odd x is shifted half a
-  byte as it is drawn. A library's fifth plane, which some shapes have,
-  is stepped over, as the ST does.
+  layout, pixels and mask apart; a shape drawn at an odd x gets a copy
+  of itself half a byte over the first time, and keeps it. A library's
+  fifth plane, which some shapes have, is stepped over, as the ST does.
 - *Text* (`text.c`): `TXT_putch`, the line breaking and the four ways a
   line sits, as in the ending but on any rectangle of a page; the line
   being typed, with its blinking "_", counts looks at the keyboard and
@@ -572,6 +576,90 @@ difference in frames.) What is left is spread thin: the combat AI
 (`COMBAT_canSee`, `COMBAT_pickOpponent`) is a tenth of a fight, then
 `DrawMapArea`'s loop, `ShowObject`, text and the animation tick at 3 or
 4 percent each.
+
+### The pictures of the introduction and the ending
+
+The ST draws every picture of a scene whole, back to front, on the page
+that does not show, and shows it: two to ten pictures a second, and that
+is the pace its scenes have. The first build of the introduction was
+twelve times slower than that at 2.8 MHz. Both machines can be timed by
+the script that tests them: `tools/oracle/st_intro.py --timing` and
+`intro_test.py --timing [--slow] [--profile N [--window FROM,TO]]` print
+the frames each step took (a step of a scene's script is so many
+pictures), `st_ending.py` and `ending_test.py` the same; `make
+INTRO_DEFS=-DSTAGE_STATS` logs, for each step, what was drawn, drawn
+again, compared and given to the screen.
+
+| Frames of 60 a second | The ST | IIGS, 2.8 MHz | IIGS, 16 MHz |
+|---|---:|---:|---:|
+| The three opening scenes (45 steps) | 9,460 | 10,029 (first build: 112,161) | 8,868 |
+| The introduction itself (52 steps) | 10,448 | 11,028 | 10,526 |
+| The gypsy, a whole character (30 steps) | 7,404 | 7,534 (was 13,834) | 7,010 |
+| The ending (17 steps) | 9,786 | 11,421 (was 23,158) | 10,056 |
+
+(At 16 MHz with the pace kept, below; without it the scenes take 2,600
+and the ending 2,600.)
+
+What it took, in the order the profile asked for it:
+
+- *Shapes* (`asm/cine_blit.s`). A shape at an odd x was put together a
+  byte at a time in C for every row; now it is shifted once and kept. A
+  shape with no mask, and the stretches of a masked one that are wholly
+  its own, are block moves (MVN, through six bytes in the data segment
+  that are the instruction, since the banks are its operands; reached by
+  RTL): the converter writes each big shape's rows as runs, "copy these
+  bytes, take these through the mask, leave these". A masked word whose
+  mask is 0 is stepped over, which most of a cloud's are. The ending's
+  shapes have runs too.
+- *What has not changed is not drawn* (`src/cine/stage.c`, "what is
+  drawn"). Most of a picture is what the same page had two pictures
+  ago. What the program draws on the hidden page is noted, not drawn: a
+  list of shapes, fills, copies and the overlay. When the page is to be
+  shown the list is set beside the one the page was last drawn from, and
+  only the rectangles of what is in one and not the other are drawn
+  again, everything that touches them, in order. An op writes pixels
+  that depend on nothing but itself, so a page drawn from the same list
+  twice is the same page; whatever is not like that (text set on a page,
+  a copy within it) is drawn at once and the page's list is forgotten.
+  A copy from other memory carries a number that goes up when that
+  memory is drawn on. The storm's ops under the room round the window
+  are cut down to the window before any of this.
+- *What is the same is not copied to the screen.* The copy is the
+  dearest thing here: seven frames for a page at 2.8 MHz, where the ST
+  changes a register. `unequal` is where the two pages may differ, and
+  that much goes to the screen on a flip. So that it does not only grow,
+  what of it was not just drawn is looked at when a page is shown, the
+  two pages side by side (`cine_differ`), and what is the same leaves
+  it. A scene that stands still costs a frame.
+- *Small loops in assembly*: clearing far memory (it was half a second
+  a bank, in C), the text's glyphs, the random numbers (a 32-bit
+  multiply by a constant as four table entries added up: the television's
+  snow asks for 300 a picture), the snow, the liquid in the gypsy's
+  flask (two steps of a shift register a byte; it was two seconds a
+  picture with the flask full), a copy that lands half a byte from
+  where it came (a message's box at an odd x: it was a pixel at a time),
+  the ending's dissolve (a 32-bit division a pixel).
+
+With that the IIGS is the quicker of the two wherever little moves, and
+an accelerated one everywhere, three times and more. So the pace is
+kept (`sg_pace`, `cine_pace`): a picture is shown no sooner after the
+last than the ST would have taken to draw it, by a reckoning from what
+was drawn. It was fitted to the ST's own times, 56 loops of the three
+scripts: 2.7 sixtieths of a second a picture, 0.054 a shape, and for
+each 1,024 pixels of a shape 0.30 if it does not start at a multiple of
+16 pixels (the ST shifts it then) and 0.05 if it does; less for copies
+and fills, 3.6 for the overlay. It is within a tenth of the ST as a
+rule and a third at worst. A test runs without it, and `--paced` with
+it: the 16 MHz column above.
+
+What is left at 2.8 MHz is the pictures in which everything moves: the
+storm seen from the open door (33 to 43 frames a picture against the
+ST's 19 to 27), the scroll across the room, the view rising in the
+third scene. There the whole page is drawn and the whole page copied.
+Not tried: writing the screen through the stack (PEI), which wants the
+pages in bank 0 or 1; and fill mode, which saves writing the inside of
+a run of one colour, of which this dithered art has few, at the price
+of colour 0 on every line that uses it.
 
 ## What is missing
 

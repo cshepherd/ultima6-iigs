@@ -32,6 +32,10 @@ void cine_draw(s16 x, s16 y, u16 n, s16 bottom);
  * odd) of the work page to the screen (GR_blit between two surfaces on
  * the two pages). */
 void cine_show(s16 left, s16 top, s16 right, s16 bottom);
+/* A picture is done: wait, if need be, until the ST would have had it
+ * (cine.c, "the ST's pace"). cine_pace: whether to (not in a test). */
+void cine_frame(void);
+void cine_pace(u16 on);
 
 /* The same, a pixel at a time in no order the eye can follow, over about
  * `frames` frames (END.PRG text+0x6398). What it leaves is cine_show's. */

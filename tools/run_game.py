@@ -135,6 +135,39 @@ def key_events(at, keys, trigger):
     return out, at
 
 
+def profile_report(r, syms, most):
+    """Print where a run's program counter was, a sample a frame, by
+    function (r: mamerun.run's result with profile=True; syms: the
+    program's map)."""
+    funcs = sorted((a, name) for name, a in syms.items()
+                   if not ("_L" in name and name.startswith("_"))
+                   and not name.startswith("ozunid_")       # the assembler's own
+                   and not name.endswith(("_stkok", "_stkovf")))
+    addrs = [a for a, _ in funcs]
+    per, total = {}, 0
+    for a, count in r.get("profile", {}).items():
+        a = int(a, 16)
+        # The map's banks are nominal: data $02, then the code segments
+        # from $03 in load order. The Loader gives the segments
+        # consecutive banks in file order: the first code segment, the
+        # data, then the other code segments.
+        bank, data = a >> 16, r["bank"]
+        if bank == data:
+            bank = 0x02
+        elif bank == data - 1:
+            bank = 0x03
+        elif data < bank < data + 30:
+            bank = 0x03 + bank - data
+        nominal = bank << 16 | a & 0xFFFF
+        i = bisect.bisect_right(addrs, nominal) - 1
+        name = funcs[i][1] if i >= 0 and nominal >> 16 == funcs[i][0] >> 16 else f"${a:06x}"
+        per[name] = per.get(name, 0) + count
+        total += count
+    print(f"--- profile: {total} samples (1 a frame)")
+    for name, count in sorted(per.items(), key=lambda kv: -kv[1])[:most]:
+        print(f"{count:6d} {100 * count / max(total, 1):5.1f}%  {name}")
+
+
 def cadius(*args, cwd=None):
     if args[0] == "ADDFILE" and os.path.getsize(args[3]) >= 512 \
             and not any(open(args[3], "rb").read(512)):
@@ -411,33 +444,7 @@ def main():
         b = d[name]
         print(f"{name}: {b.hex()}" + (f" = {int.from_bytes(b, 'little')}" if size <= 4 else ""))
     if args.profile:
-        funcs = sorted((a, name) for name, a in syms.items()
-                       if not ("_L" in name and name.startswith("_"))
-                       and not name.startswith("ozunid_")       # the assembler's own
-                       and not name.endswith(("_stkok", "_stkovf")))
-        addrs = [a for a, _ in funcs]
-        per, total = {}, 0
-        for a, count in r.get("profile", {}).items():
-            a = int(a, 16)
-            # The map's banks are nominal: data $02, then the code segments
-            # from $03 in load order. The Loader gives the segments
-            # consecutive banks in file order: the first code segment, the
-            # data, then the other code segments.
-            bank, data = a >> 16, r["bank"]
-            if bank == data:
-                bank = 0x02
-            elif bank == data - 1:
-                bank = 0x03
-            elif data < bank < data + 30:
-                bank = 0x03 + bank - data
-            nominal = bank << 16 | a & 0xFFFF
-            i = bisect.bisect_right(addrs, nominal) - 1
-            name = funcs[i][1] if i >= 0 and nominal >> 16 == funcs[i][0] >> 16 else f"${a:06x}"
-            per[name] = per.get(name, 0) + count
-            total += count
-        print(f"--- profile: {total} samples (1 a frame)")
-        for name, count in sorted(per.items(), key=lambda kv: -kv[1])[:args.profile]:
-            print(f"{count:6d} {100 * count / total:5.1f}%  {name}")
+        profile_report(r, syms, args.profile)
     for k, (what, frames) in enumerate(samples):
         seen = {}
         for f in range(frames):

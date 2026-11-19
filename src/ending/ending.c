@@ -156,6 +156,7 @@ static void to_screen(void)
     cine_show(0xD8, 0, 0x13F, 0x50);
     cine_show(0, 0, 0x69, 0x50);
     cine_show(0, 0x51, 0x13F, 199);
+    cine_frame();
 }
 
 /* The window in the wall, work page to screen (SceneSurface4 to 5). */
@@ -341,7 +342,7 @@ static u16 read_words(const char *name, u16 *out, u16 most)
 int main(void)
 {
     u16 id = MM_AUX(mm_master_id(), 2);
-    u16 n, err;
+    u16 n, err, paced;
 
     far_init(id);
     err = video_init(id);
@@ -351,12 +352,18 @@ int main(void)
         return (int)err;
     }
     n = read_words("endtest", test, 4 + MAX_POLLS);
+    paced = n < 4 || (test[3] & 0x8000) != 0;   /* (a test keeps the ST's pace only if it says so) */
+    if (n >= 4)
+        test[3] &= 0x7FFF;
     if (n >= 4 && test[3] <= MAX_POLLS && n >= 4 + test[3]) {
         days = test[0];
         months = test[1];
         years = test[2];
         cine_script(test + 4, test[3]);
+    } else {
+        paced = 1;
     }
+    cine_pace(paced);
     /* The time the game left (a test with $FFFF days wants it too: one
      * that came here through the game). */
     if ((n < 4 || test[0] == 0xFFFF) && read_words("endtime", when, 3) == 3) {

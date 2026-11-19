@@ -141,8 +141,10 @@ def capture(args):
         given = 0                       # keys put into the buffer so far
         for k, (n, key, mouse) in enumerate(steps):
             step = os.path.join(work, f"step{k}.ini")
-            do = (f"savebin {os.path.join(out, f'{k:02d}.ram')} $0 ${RAM_BYTES:x}\n"
-                  f"savebin {os.path.join(out, f'{k:02d}.io')} $ff8200 $60\n")
+            # (the vertical blank counter, for --timing: Hatari prints it)
+            do = "e VBL\n" if args.timing else ""
+            do += (f"savebin {os.path.join(out, f'{k:02d}.ram')} $0 ${RAM_BYTES:x}\n"
+                   f"savebin {os.path.join(out, f'{k:02d}.io')} $ff8200 $60\n")
             if key is not None:
                 slot = given % 100
                 given += 1
@@ -176,6 +178,13 @@ def capture(args):
         # (the program writes the saved game's OBJLIST when a character is made)
         r = st_ending.hatari(hd, start, args.vbls, protect=False)
         got = [k for k in range(len(steps)) if os.path.exists(os.path.join(out, f"{k:02d}.ram"))]
+        vbls = []
+        if args.timing:
+            import re
+            vbls = [int(m) for m in re.findall(r"> e VBL\s*\n= [^#\n]*#(\d+) \(dec\)", r.stdout + r.stderr)]
+            if len(vbls) != len(steps):
+                open(os.path.join(out, "hatari.txt"), "w").write(r.stdout + "\n---\n" + r.stderr)
+                print(f"st_intro: {len(vbls)} frame counts for {len(steps)} steps (see hatari.txt)")
         if len(got) != len(steps):
             print(f"st_intro: {len(got)} of {len(steps)} pictures before the program ended "
                   f"(or {args.vbls} vertical blanks passed)")
@@ -184,9 +193,11 @@ def capture(args):
             open(os.path.join(out, "OBJLIST"), "wb").write(after)
     finally:
         shutil.rmtree(work, ignore_errors=True)
+    sync_50 = True
     for k in got:
         memory = open(os.path.join(out, f"{k:02d}.ram"), "rb").read()
         io = open(os.path.join(out, f"{k:02d}.io"), "rb").read()
+        sync_50 = bool(io[0x0A] & 2)
         base = io[1] << 16 | io[3] << 8
         screen = st_frame.chunky(memory[base:base + 32000])
         pal = struct.unpack(">16H", io[0x40:0x60])
@@ -198,6 +209,20 @@ def capture(args):
         open(os.path.join(out, f"{k:02d}.png"), "wb").write(u6st.png(320, 200, rows))
         os.remove(os.path.join(out, f"{k:02d}.ram"))
         os.remove(os.path.join(out, f"{k:02d}.io"))
+    if args.timing and len(vbls) == len(steps) and got:
+        # $FF820A bit 1: 50 frames a second, else 60
+        hz = 50 if open(os.path.join(out, "00.pal"), "rb") and sync_50 else 60
+        print(f"--- the ST: frames ({hz} a second) a step, and an asking; and as frames of 60 a second")
+        total = polls = 0
+        for k in range(1, len(steps)):
+            frames = vbls[k] - vbls[k - 1]
+            total += frames
+            polls += steps[k][0]
+            print(f"  step {k:2d}: {steps[k][0]:4d} askings, {frames:5d} frames, "
+                  f"{frames / steps[k][0]:6.2f} each  ({frames / steps[k][0] * 60 / hz:6.2f})")
+        if polls:
+            print(f"  all: {polls} askings, {total} frames ({total / hz:.1f} s), {total / polls:.2f} each "
+                  f"({total / polls * 60 / hz:.2f})")
     print(f"st_intro: {len(got)} pictures in {out} (U.PRG's code at ${text:06X})")
     return 0 if len(got) == len(steps) else 1
 
@@ -216,6 +241,8 @@ def main():
                    help="end the run at the last step (else: when the program ends, or has asked "
                         "400 times more)")
     c.add_argument("--pointer", action="store_true", help="leave the mouse pointer on the pictures")
+    c.add_argument("--timing", action="store_true",
+                   help="note the ST's vertical blank count at each step (OUT/hatari.txt)")
     args = ap.parse_args()
     sys.exit(capture(args))
 

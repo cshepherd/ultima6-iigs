@@ -180,3 +180,26 @@ gs_unshield     PHB
                 PLD
                 PLB
                 RTL
+
+; void far_clear(void *p, unsigned long size): size bytes (even, at most
+; 65536, inside one bank) at p to 0, for far_alloc (src/engine/farmem.c).
+; fcc's own loop took half a second a bank at 2.8 MHz.
+                FGX2_EXPORT far_clear
+far_clear       LDA     4,S
+                STA     $00
+                LDA     6,S
+                STA     $02
+                LDA     10,S                    ; size / 2: words
+                LSR
+                LDA     8,S
+                ROR
+                TAX
+                BEQ     :fc_out
+                LDY     #0
+                LDA     #0
+:fc_word        STA     [$00],Y
+                INY
+                INY
+                DEX
+                BNE     :fc_word
+:fc_out         RTL

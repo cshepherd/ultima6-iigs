@@ -22,6 +22,12 @@ The game must then quit into the ending and tell it how long the quest
 took: no time at all in that saved game, so the ST is run with 0 days, 0
 months, 0 years, and the last picture says "zero days" on both.
 
+--timing [--slow] [--paced] [--profile N]: only the IIGS is run, and no
+pictures are taken: how many frames each step took (st_ending.py --timing
+says the same of the ST) and where the program spent its time. --slow: at
+2.8 MHz. --paced: with the pictures held back to the ST's pace, as when it
+is played; a test's come as fast as they can.
+
 Leaves the ST's pictures in build/oracle/ending and the IIGS's in
 BUILD/ending-pictures, as NN.png. Exit status 0 if all are equal.
 """
@@ -113,6 +119,43 @@ def iigs_pictures(args, polls, out):
     return pictures
 
 
+def iigs_timing(args, polls):
+    """Run the Ending with the poll list, taking no pictures, and print how
+    long each step took: frames (60 a second) from the step before."""
+    syms = run_game.read_map(os.path.join(args.build, "Ending.map"))
+    rel = lambda name: mamerun.REL + (syms[name] & 0xFFFF)      # noqa: E731
+    work = tempfile.mkdtemp(prefix="u6end")
+    try:
+        vol = os.path.join(work, "ultima6.po")
+        shutil.copyfile(os.path.join(args.build, "ultima6.po"), vol)
+        test = os.path.join(work, "ENDTEST#060000")
+        flagged = [p | 0x8000 for p in polls]           # (no picture)
+        open(test, "wb").write(struct.pack(f"<4H{len(polls)}H", args.days, args.months, args.years,
+                                           len(polls) | (0x8000 if args.paced else 0), *flagged))
+        run_game.cadius("ADDFILE", vol, "/ULTIMA6/DATA/", test)
+        r = mamerun.run(os.path.join(args.build, "sys-ending.po"), [(rel("end_state"), READY)], [],
+                        args.seconds, 30, find=(syms["gs_sig"] & 0xFFFF, run_game.SIG), card="cffa2",
+                        image2=vol, zip=not args.slow, profile=bool(args.profile),
+                        traces=[("step", rel("cine_script_step"))])
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    at = {v: f for f, v in r.get("traces", {}).get("step", [])}
+    print(f"--- the ending, {'2.8 MHz' if args.slow else 'with the accelerator'}: frames a step, and a look "
+          "at the keyboard")
+    total = 0
+    for k in range(1, len(polls)):
+        if k + 1 in at and k in at:
+            frames = at[k + 1] - at[k]
+            total += frames
+            print(f"  step {k:2d}: {polls[k]:4d} askings, {frames:5d} frames, {frames / polls[k]:6.2f} each")
+    print(f"  all: {sum(polls[1:])} askings, {total} frames ({total / 60:.1f} s)")
+    if r.get("status") != "hit":
+        print(f"  (the script was not finished: status {r.get('status')}, frame {r.get('frame')})")
+    if args.profile and "bank" in r:
+        run_game.profile_report(r, syms, args.profile)
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--build", default=os.path.join(ROOT, "build"))
@@ -122,12 +165,21 @@ def main():
     ap.add_argument("--years", type=int, default=1)
     ap.add_argument("--seconds", type=float, default=1500)
     ap.add_argument("--keep-st", action="store_true", help="reuse the ST's pictures if they are there")
+    ap.add_argument("--timing", action="store_true",
+                    help="no ST and no pictures: how many frames each step takes on the IIGS")
+    ap.add_argument("--slow", action="store_true", help="with --timing: at 2.8 MHz, no accelerator")
+    ap.add_argument("--paced", action="store_true",
+                    help="with --timing: the pictures no faster than the ST's, as when it is played")
+    ap.add_argument("--profile", type=int, default=0, metavar="N",
+                    help="with --timing: the N functions the program counter was most in")
     ap.add_argument("--through-game", action="store_true",
                     help="start the IIGS in the game at the end of the quest, not in the ending")
     args = ap.parse_args()
     if args.through_game:
         args.days = args.months = args.years = 0
     polls = [int(p) for p in args.polls.split(",")]
+    if args.timing:
+        return iigs_timing(args, polls)
     st = os.path.join(ROOT, "build", "oracle", "ending")
     if not (args.keep_st and os.path.exists(os.path.join(st, "00.raw"))):
         r = subprocess.run(PY + [os.path.join(HERE, "st_ending.py"), "capture", st, "--polls", args.polls,

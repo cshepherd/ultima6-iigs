@@ -18,6 +18,7 @@ void far_init(u16 id);
  * on the ID gives everything back at exit. */
 void *far_alloc(u32 size);
 void *far_alloc_once(u32 size);         /* the same, for a table taken once (far_leak) */
+void *far_alloc_dirty(u32 size);        /* the same, not zeroed: to be filled before it is read */
 
 extern u32 far_total;                   /* bytes handed out */
 

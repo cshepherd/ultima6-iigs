@@ -19,7 +19,7 @@ Milestones are the plan's (section 3).
 | M3 | Load a saved game and walk around | Met in MAME |
 | M4 | Full silent playability | Under way: everything tried so far behaves as on the ST (below), by keyboard and by mouse; much of the game is untried |
 | M5 | Saves | Saving and restoring work and write the ST's files byte for byte, at peace, mid-fight and after area changes. A write made to fail in the middle of a save brings up the game's own "Disk full" question, and the saved game is whole afterwards (`make test-game`); a volume that really is full has not been tried |
-| M6 | Performance and packaging | Measured and about twice as fast as the first build (`docs/PORTING.md`, "Speed"); usable at 16 MHz, slow at 2.8. `make release` makes the volume to play from, the program with its Finder icon and a version record (`make release-shot` boots the Finder in MAME and saves pictures of it there). No installer: the volume is the installation |
+| M6 | Performance and packaging | Measured and about twice as fast as the first build (`docs/PORTING.md`, "Speed"); usable at 16 MHz, slow at 2.8. The introduction and the ending are timed against the ST's and keep its pace. `make release` makes the volume to play from, the program with its Finder icon and a version record (`make release-shot` boots the Finder in MAME and saves pictures of it there). No installer: the volume is the installation |
 
 The ending is there: when the quest is done ("The Codex has
 vanished!", as on the ST) the game quits into a second program,
@@ -40,6 +40,12 @@ the saved game with a new Avatar in it is the ST's byte for byte
 (`make test-intro`). Where the ST refuses to make a character once a
 game is in progress ("run the install program"), it asks whether to
 begin a new one, and does.
+
+Both go at the original's pace: with an accelerator the pictures are
+held back to the time the ST would have taken to draw each, and at
+2.8 MHz they keep up with it except where the whole screen moves (the
+storm seen from the door: a little over half its speed there).
+`docs/PORTING.md`, "Speed", has the numbers and how they were got.
 
 On the release volume (`make release`) the program to start, `Ultima6`,
 is this introduction, as on the ST; "Journey Onward" goes on into the
@@ -75,7 +81,8 @@ Not there yet:
 - Speed. At 16 MHz a step takes a quarter of a second and a round of
   the opening fight under three seconds; at 2.8 MHz five times that
   (`docs/PORTING.md`, "Speed"). The hottest loops are in assembly; the
-  rest of the game's logic is unoptimized compiler output.
+  rest of the game's logic is unoptimized compiler output. (The
+  introduction and the ending are not behind: see above.)
 - Untried: most of the quest (one shrine has been freed), most of what
   is for sale (one thing has been bought), much of the world.
   Ninety-four scripts and some 300 random ones beside them are a small

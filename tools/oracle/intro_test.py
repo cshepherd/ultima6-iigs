@@ -17,6 +17,13 @@ the volume (a game in progress), and the OBJLIST it leaves must be the
 given file: the script answers "Begin a new one?" with y and then makes
 the character another run made on the ST from a fresh saved game.
 
+--timing [--slow] [--paced] [--profile N [--window FROM,TO]]: only the IIGS
+is run, and no pictures are taken: how many frames each step took, which
+in a scene is how fast it plays (st_intro.py --timing says the same of the
+ST), and where the program spent its time, in all of the run or between
+two frames of it. --slow: at 2.8 MHz. --paced: with the pictures held back
+to the ST's pace, as when it is played; a test's come as fast as they can.
+
 --fresh: both are given a saved game with no Avatar in it yet (the one on
 the ST's disks has one, and Create a Character ends with "A game is
 already in progress"), and the OBJLIST each leaves, with the new
@@ -61,6 +68,63 @@ def fresh_savegame(build, folder):
         if name.split("#")[0] == "OBJLIST":
             b[NO_AVATAR] = 0
         open(os.path.join(folder, name.split("#")[0]), "wb").write(b)
+
+
+def iigs_timing(args, steps):
+    """Run the Intro with the script, taking no pictures, and print how
+    long each step took: frames (60 a second) from the step before, and
+    frames an asking, which in a scene is frames a picture drawn. With
+    --profile, where the time went."""
+    syms = run_game.read_map(os.path.join(args.build, "Intro.map"))
+    rel = lambda name: mamerun.REL + (syms[name] & 0xFFFF)      # noqa: E731
+    work = tempfile.mkdtemp(prefix="u6intro")
+    try:
+        vol = os.path.join(work, "ultima6.po")
+        shutil.copyfile(os.path.join(args.build, "ultima6.po"), vol)
+        words = [args.seed, len(steps) | (0x8000 if args.paced else 0)]
+        for n, key, mouse in steps:
+            if key is not None:
+                words += [n, 0x101, key, 0, 0]
+            elif mouse:
+                words += [n, 0x102, mouse[0], mouse[1], mouse[2]]
+            else:
+                words += [n, 0x100, 0, 0, 0]
+        test = os.path.join(work, "INTROTEST#060000")
+        open(test, "wb").write(struct.pack(f"<{len(words)}H", *words))
+        run_game.cadius("ADDFILE", vol, "/ULTIMA6/DATA/", test)
+        if args.fresh:
+            fresh = os.path.join(work, "fresh")
+            fresh_savegame(args.build, fresh)
+            only = os.path.join(work, "objlist")
+            os.makedirs(only)
+            shutil.copyfile(os.path.join(fresh, "OBJLIST"), os.path.join(only, "OBJLIST"))
+            run_game.replace_savegame(vol, only, work)
+        r = mamerun.run(os.path.join(args.build, "sys-intro.po"), [(rel("intro_state"), READY)], [],
+                        args.seconds, 30, find=(syms["gs_sig"] & 0xFFFF, run_game.SIG), card="cffa2",
+                        image2=vol, zip=not args.slow, ramsize=args.ram, profile=bool(args.profile),
+                        traces=[("step", rel("sg_script_step"))],
+                        window=tuple(int(v) for v in args.window.split(",")) if args.window else None)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    at = {v: f for f, v in r.get("traces", {}).get("step", [])}
+    speed = "2.8 MHz" if args.slow else "with the accelerator"
+    print(f"--- {args.name}, {speed}: frames (60 a second) a step, and an asking")
+    total_frames = total_polls = 0
+    for k, (n, key, mouse) in enumerate(steps):
+        if k + 1 in at and k in at:
+            frames = at[k + 1] - at[k]
+            total_frames += frames
+            total_polls += n
+            print(f"  step {k:2d}: {n:4d} askings, {frames:5d} frames, {frames / n:6.2f} each"
+                  + (f"  (from frame {at[k]})" if args.profile else ""))
+    if total_polls:
+        print(f"  all: {total_polls} askings, {total_frames} frames ({total_frames / 60:.1f} s), "
+              f"{total_frames / total_polls:.2f} each")
+    if r.get("status") != "hit":
+        print(f"  (the script was not finished: status {r.get('status')}, frame {r.get('frame')})")
+    if args.profile and "bank" in r:
+        run_game.profile_report(r, syms, args.profile)
+    return 0
 
 
 def iigs_pictures(args, steps, out):
@@ -145,6 +209,17 @@ def main():
     ap.add_argument("--keep-st", action="store_true", help="reuse the ST's pictures if they are there")
     ap.add_argument("--fresh", action="store_true", help="a saved game with no Avatar yet, for both")
     ap.add_argument("--ram", default="8M", help="the IIGS's memory: MAME -ramsize (2M, 4M, 8M)")
+    ap.add_argument("--timing", action="store_true",
+                    help="no ST and no pictures: how many frames each step of the script takes on the IIGS")
+    ap.add_argument("--slow", action="store_true", help="with --timing: at 2.8 MHz, no accelerator")
+    ap.add_argument("--paced", action="store_true",
+                    help="with --timing: the pictures no faster than the ST's, as when it is played "
+                         "(a test's are as fast as they come)")
+    ap.add_argument("--profile", type=int, default=0, metavar="N",
+                    help="with --timing: the N functions the program counter was most in")
+    ap.add_argument("--window", metavar="FROM,TO",
+                    help="with --profile: only the frames FROM to TO (a timing run with --profile says "
+                         "at which frame each step began)")
     ap.add_argument("--iigs-only", metavar="OBJLIST",
                     help="no ST: run the script on the IIGS alone (what it does that the ST does not: "
                          "a new game over one in progress), and its OBJLIST must be this file")
@@ -153,6 +228,8 @@ def main():
     if len(steps) > MAX_STEPS:
         sys.exit(f"intro_test: {len(steps)} steps; the program takes {MAX_STEPS}")
     st = os.path.join(ROOT, "build", "oracle", "intro-" + args.name)
+    if args.timing:
+        return iigs_timing(args, steps)
     if args.iigs_only:
         gs, objlist = iigs_pictures(args, steps, os.path.join(args.build, "intro-" + args.name))
         want = open(args.iigs_only, "rb").read()

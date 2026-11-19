@@ -39,8 +39,22 @@ void sg_copy(const struct surf *from, const struct surf *to);  /* GR_blit: as mu
 /* GR_blitRect: w by h pixels from (sx, sy) of one page to (dx, dy) of
  * another. */
 void sg_copy_rect(u8 *src, s16 sx, s16 sy, u16 w, u16 h, u8 *dst, s16 dx, s16 dy);
-/* Something else has drawn on a page, in this rectangle. */
+/* Something else is about to draw on a page, or on memory that is copied
+ * to one, in these lines (sg_writing); and has, in this rectangle of a
+ * page (sg_touched). Both, each time. */
+void sg_writing(u8 *base, s16 top, s16 bottom);
 void sg_touched(u8 *base, s16 left, s16 top, s16 right, s16 bottom);
+/* What is drawn on the hidden page waits in a list until the page is
+ * shown or read, and only what is new of it is drawn then (stage.c, "what
+ * is drawn"): on after sg_init. Off: everything is drawn as it is asked
+ * for. */
+void sg_retain(u16 on);
+/* The pages are shown no sooner one after another than the ST would have
+ * shown them (stage.c, "the ST's pace"): on or off. sg_cost adds to what
+ * the picture being drawn would have cost it, in 256ths of a sixtieth of
+ * a second, for work that is not a shape, a copy or a fill. */
+void sg_pace(u16 on);
+void sg_cost(u16 n);
 /* A whole-screen picture file (tools/u6/shapes.py pic) onto a page
  * (LZW_loadFileInto(name, page, 0)). 0 if it could not be read. */
 u16 sg_picture(u8 *page, const char *name);
@@ -88,7 +102,7 @@ void sg_mouse_hide(void);               /* MouseHide */
  * sg_has_key since the last step a picture of the screen is written to
  * the DATA folder as INPICnn (its 32,000 bytes and its 16 colours), and
  * then, kind 1: key a goes into the buffer; kind 2: the mouse is at (a,
- * b) with buttons c; kind 0: nothing. After the last step the program
+ * b) with buttons c; kind 0: nothing. (Kind + $100: no picture.) After the last step the program
  * goes on until it ends (the caller then calls sg_script_over itself) or
  * has asked SG_IDLE times more, and sg_script_over is called: it must not
  * return. tools/oracle/st_intro.py does the same to the original. */

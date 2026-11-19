@@ -24,10 +24,12 @@ static u8 watching, nsizes, once;
 static u32 sizes[FAR_SIZES];
 static u16 counts[FAR_SIZES];
 
+void far_clear(void *p, u32 size);      /* asm/gs_glue.s */
+static u8 dirty;                        /* (far_alloc_dirty) */
+
 void *far_alloc(u32 size)
 {
     Handle h;
-    u16 *p;
     u16 n;
 
     if (size == 0)
@@ -37,9 +39,8 @@ void *far_alloc(u32 size)
         || mm_new_handle(size, far_id, attrLocked | attrFixed | attrNoCross, 0, &h) != 0)
         return 0;
     /* Zeroed: MAME hands over clean memory and a real machine does not. */
-    p = (u16 *)*h;
-    for (n = (u16)(size >> 1); n; n--)      /* (size 65536: n is 32768) */
-        *p++ = 0;
+    if (!dirty)
+        far_clear(*h, size);
     far_total += size;
     if (watching && !once) {            /* (far_watch, below) */
         for (n = 0; n < nsizes && sizes[n] != size; n++)
@@ -52,6 +53,18 @@ void *far_alloc(u32 size)
         }
     }
     return *h;
+}
+
+/* far_alloc without the zeroing, for memory that is filled from a file
+ * before anything reads it. */
+void *far_alloc_dirty(u32 size)
+{
+    void *p;
+
+    dirty = 1;
+    p = far_alloc(size);
+    dirty = 0;
+    return p;
 }
 
 /* far_alloc for a table the caller takes once and keeps. */

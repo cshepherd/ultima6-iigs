@@ -35,6 +35,9 @@ static u16 test[2 + 5 * MAX_STEPS];     /* DATA/INTROTEST: seed, steps, five wor
 
 #define PALETTE(n) (intro_palette + 16 * (n))
 
+void cine_snow(u8 *row, u16 cols, u16 rows);            /* asm/cine_intro.s */
+void cine_flask(u8 *row, u16 bytes, u16 rows, const u8 *pattern, u32 *lfsr);
+
 /* shape libraries (stage.h's slots) */
 #define LIB_SCENE  0                    /* PicBufferPtr */
 #define LIB_SECOND 1                    /* PicBufferPtr + 40000 */
@@ -299,22 +302,17 @@ static void AnimDrawFrame(s16 frame)
 static void AnimBlitStrip(void)
 {
     struct surf snow;
-    u16 y, col, k, bits;
-    u8 *row;
 
     snow.base = BackgroundPtr;
     snow.right = 0x11D;
     snow.left = 0xE5;
     snow.top = 0x32;
     snow.bottom = 0x56;
-    for (y = 0x32; y <= 0x56; y++) {
-        row = BackgroundPtr + y * GR_LINE_BYTES;
-        for (col = 0xE5 >> 3; col <= 0x11D >> 3; col++) {
-            bits = sg_rand15();
-            for (k = 0; k < 4; k++, bits <<= 2)
-                row[(col << 2) + k] = (u8)(((bits & 0x80) ? 0xF0 : 0) | ((bits & 0x40) ? 0x0F : 0));
-        }
-    }
+    sg_writing(BackgroundPtr, 0x32, 0x56);
+    /* (rows $32 to $56, the groups of eight pixels $E5 >> 3 to $11D >> 3:
+     * a random number each, two bits of it a byte) */
+    cine_snow(BackgroundPtr + 0x32 * GR_LINE_BYTES + ((0xE5 >> 3) << 2), (0x11D >> 3) - (0xE5 >> 3) + 1,
+              0x56 - 0x32 + 1);
     sg_copy(&snow, &AnimSurface);
     AnimStripDrawn = 1;
 }
@@ -1926,15 +1924,9 @@ static u16 ConfirmCharacter(void)
  * nothing else uses (LFSR_next, text+0xe574). */
 static u32 lfsr = 0x075BCD15UL;
 
-static u16 LFSR_next(void)
-{
-    u32 v = lfsr << 1;
-
-    if ((lfsr & 0x80000000UL) || v == 0)
-        v ^= 0x1D872B41UL;
-    lfsr = v;
-    return (u16)(v >> 16);
-}
+/* (LFSR_next: the register doubled, $1D872B41 turned over in it if a bit
+ * fell out of the top or nothing is left; its upper half is the number.
+ * asm/cine_intro.s cine_flask does it, twice a byte.) */
 
 /* FlaskAddPotion, text+0x305a. */
 static void FlaskAddPotion(s16 colour)
@@ -1954,24 +1946,25 @@ static void FlaskAddPotion(s16 colour)
 static void FlaskDraw(void)
 {
     struct surf made;
-    u16 y, col, k, x;
-    u8 *row, c;
+    u16 top = (u16)FlaskSurface.top, bottom = (u16)FlaskSurface.bottom;
+    u16 first = (u16)FlaskSurface.left >> 3, last = (u16)FlaskSurface.right >> 3, k;
 
     made.base = BackgroundPtr;
     made.right = FlaskSurface.right;
     made.left = FlaskSurface.left;
     made.top = FlaskSurface.top;
     made.bottom = FlaskSurface.bottom;
-    for (y = (u16)FlaskSurface.top; y <= (u16)FlaskSurface.bottom && y < GR_LINES; y++) {
-        row = BackgroundPtr + y * GR_LINE_BYTES;
-        for (col = (u16)FlaskSurface.left >> 3; col <= (u16)FlaskSurface.right >> 3; col++) {
-            x = col << 2;               /* the byte of its first two pixels */
-            for (k = 0; k < 4; k++) {
-                c = (u8)((FlaskPattern[LFSR_next() & 15] & 15) << 4);
-                c |= FlaskPattern[LFSR_next() & 15] & 15;
-                row[x + k] = c;
-            }
-        }
+    sg_writing(BackgroundPtr, FlaskSurface.top, FlaskSurface.bottom);
+    if (bottom > GR_LINES - 1)
+        bottom = GR_LINES - 1;
+    if (top <= bottom && first <= last) {
+        cine_flask(BackgroundPtr + top * GR_LINE_BYTES + (first << 2), (last - first + 1) << 2,
+                   bottom - top + 1, FlaskPattern, &lfsr);
+        /* (the ST takes about 2.8 sixtieths of a second for 1,024 pixels
+         * of this, by its times with the flask small and large: 0.7 of a
+         * 256th a pixel) */
+        k = ((last - first + 1) << 1) * (bottom - top + 1);     /* a quarter of its pixels */
+        sg_cost((k << 1) + (k >> 1) + (k >> 2));
     }
     FlaskSurface.base = ScreenSurface.base;
     sg_copy(&made, &FlaskSurface);
@@ -2856,7 +2849,7 @@ static void leave(u16 id, const char *next)
 int main(void)
 {
     u16 id = MM_AUX(mm_master_id(), 2);
-    u16 n, err, quit = 0;
+    u16 n, err, quit = 0, paced;
     u32 ticks = 0;
 
     far_init(id);
@@ -2867,6 +2860,8 @@ int main(void)
         return (int)err;
     }
     n = read_words("introtest", test, 2 + 5 * MAX_STEPS);
+    paced = n >= 2 && (test[1] & 0x8000) != 0;   /* (a test that wants the ST's pace kept) */
+    test[1] &= 0x7FFF;
     if (n >= 2 && test[1] && test[1] <= MAX_STEPS && n >= 2 + 5 * test[1]) {
         sg_seed((u32)test[0]);
         sg_script(test + 2, test[1]);
@@ -2874,7 +2869,9 @@ int main(void)
     } else {
         mt_get_tick(&ticks);
         sg_seed(ticks & 0xFFFF);
+        paced = 1;
     }
+    sg_pace(paced);
     if (!sg_init() || !sg_load(LIB_BLOCKS, "blocks.shp")) {
         dbg_log("the introduction's pages or pictures could not be had: $%04x", pf_last_error());
         intro_error = 0xE001;

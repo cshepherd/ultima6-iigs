@@ -7,6 +7,10 @@
 #include "dbglog.h"
 
 void cine_rows(u8 *dst, const u8 *src, u16 rb, u16 rows);          /* asm/cine_blit.s */
+void cine_runs(u8 *dst, const u8 *pix, const u8 *msk, const u8 *runs, u16 rows, u16 stride,
+               u16 first, u16 end, u16 odd, u16 skip, u16 rb);
+u16 cine_dissolve_some(u16 *state, u16 count);
+void cine_glyph_in(u8 *row, const u8 *glyph, u16 w, u16 h, u16 x, u16 font, u16 window, u16 stride);
 void cine_copy_rows(u8 *dst, const u8 *src, u16 n, u16 rows);
 void *decompress(int handle, unsigned long offset, void *dest, unsigned work);  /* src/engine/lzw.c */
 
@@ -21,6 +25,16 @@ struct shape_entry {                    /* the file's table, 16 bytes a shape */
 
 static struct shape_entry shapes[MAX_SHAPES];
 static u8 *shape_even[MAX_SHAPES], *shape_odd[MAX_SHAPES];
+/* (and its runs, for a shape big enough to have them: which stretches of
+ * each row are copied and which go through the mask) */
+static u8 *runs_even[MAX_SHAPES], *runs_odd[MAX_SHAPES];
+struct runs_entry {                     /* the file's second table, 12 bytes a shape */
+    u32 even_at;
+    u16 even_bytes;
+    u32 odd_at;
+    u16 odd_bytes;
+};
+static struct runs_entry more[MAX_SHAPES];
 static u16 nshapes;
 
 static u8 *read_block(int fd, u32 at, u32 size)
@@ -46,9 +60,16 @@ u16 cine_load_shapes(const char *name)
     if (fd < 0)
         return 0;
     if (pf_read(fd, &count, 2) == 2 && count <= MAX_SHAPES
-        && pf_read(fd, shapes, (u32)count * 16) == (u32)count * 16) {
+        && pf_read(fd, shapes, (u32)count * 16) == (u32)count * 16
+        && pf_read(fd, more, (u32)count * 12) == (u32)count * 12) {
         for (i = 0; i < count; i++) {
             shape_even[i] = shape_odd[i] = 0;
+            /* (without its runs a shape is drawn all the same) */
+            runs_even[i] = runs_odd[i] = 0;
+            if (more[i].even_bytes)
+                runs_even[i] = read_block(fd, more[i].even_at, (u32)more[i].even_bytes);
+            if (more[i].odd_bytes)
+                runs_odd[i] = read_block(fd, more[i].odd_at, (u32)more[i].odd_bytes);
             if (shapes[i].even_bytes) {
                 size = (u32)shapes[i].even_bytes * 2 * shapes[i].height;
                 shape_even[i] = read_block(fd, shapes[i].even_at, size);
@@ -69,19 +90,69 @@ u16 cine_load_shapes(const char *name)
     return nshapes;
 }
 
+/* ---- the ST's pace ----
+ *
+ * As src/cine/stage.c has it ("the ST's pace"): a picture is shown no
+ * sooner after the last than the ST would have taken over it, by the same
+ * reckoning; here a picture is done when the work page has gone to the
+ * screen (cine_frame), which the ST copies too. A test does without. */
+#define METER_FRAME 1100
+static u16 meter;
+static u8 metering;
+static u32 shown;
+
+void cine_pace(u16 on) { metering = (u8)on; }
+
+static void meter_add(u16 n)
+{
+    meter = meter > 0xFFFF - n ? 0xFFFF : meter + n;
+}
+
+/* (a shape of rb bytes a row at x: by its size, and more if the ST has
+ * to shift it) */
+static void meter_shape(u16 x, u16 rb, u16 rows)
+{
+    u16 a = 0;
+
+    if (!metering)
+        return;
+    if (rb >= 8 && rows >= 8)
+        a = (rb * (rows >> 1)) >> 4;    /* 64 pixels each */
+    /* (END.PRG's shapes cost it a quarter more than U.PRG's, by its own times) */
+    meter_add(((x & 15) ? (a << 2) + (a << 1) : a) + 18);
+}
+
+void cine_frame(void)
+{
+    u32 now = 0;
+    u16 need;
+
+    if (metering) {
+        need = meter > 0xFFFF - METER_FRAME - 128 ? 255 : (u16)(meter + METER_FRAME + 128) >> 8;
+        do {
+            mt_get_tick(&now);
+        } while (now - shown < (u32)need);
+    }
+    meter = 0;
+    mt_get_tick(&shown);
+}
+
 void cine_draw(s16 x, s16 y, u16 n, s16 bottom)
 {
-    u8 *src;
-    u16 rb, rows, skip;
+    u8 *src, *dst;
+    const u8 *runs;
+    u16 rb, rows, skip = 0;
 
     if (n >= nshapes || x < 0)
         return;
     if (x & 1) {
         src = shape_odd[n];
         rb = shapes[n].odd_bytes;
+        runs = runs_odd[n];
     } else {
         src = shape_even[n];
         rb = shapes[n].even_bytes;
+        runs = runs_even[n];
     }
     if (!src || (u16)(x >> 1) + rb > GR_LINE_BYTES)
         return;
@@ -100,7 +171,12 @@ void cine_draw(s16 x, s16 y, u16 n, s16 bottom)
         return;
     if (rows > (u16)(bottom - y + 1))
         rows = (u16)(bottom - y + 1);
-    cine_rows(gr_back + (u16)y * GR_LINE_BYTES + (u16)(x >> 1), src, rb, rows);
+    dst = gr_back + (u16)y * GR_LINE_BYTES + (u16)(x >> 1);
+    if (runs)
+        cine_runs(dst, src, src + rb, runs, rows, rb * 2, 0, rb, 0, skip, rb);
+    else
+        cine_rows(dst, src, rb, rows);
+    meter_shape((u16)x, rb, rows);
 }
 
 /* ---- pages ---- */
@@ -127,37 +203,33 @@ static const u16 taps[9] = {
 void cine_dissolve(s16 left, s16 top, s16 right, s16 bottom, u16 frames)
 {
     u16 w = (u16)(right - left + 1), h = (u16)(bottom - top + 1);
-    u32 n = (u32)w * h, k;
-    u16 bits = 8, v = 1, tap, each, left_in_frame, x, y, at;
-    u8 m, *s, *d;
+    u32 n = (u32)w * h;
+    u16 bits = 8, each;
+    u16 state[6];                       /* cine_dissolve_some's: the register, its taps, n, w, left, top */
     u32 tick = 0, now = 0;
 
+    if (n == 0 || n > 0xFFFFUL || w > 320)
+        return;
     while (bits < 16 && (1UL << bits) <= n)
         bits++;
-    tap = taps[bits - 8];
+    state[0] = 1;
+    state[1] = taps[bits - 8];
+    state[2] = (u16)n;
+    state[3] = w;
+    state[4] = (u16)left;
+    state[5] = (u16)top;
     each = frames ? (u16)(n / frames) : 0;
-    left_in_frame = each;
     mt_get_tick(&tick);
-    do {
-        k = (u32)v - 1;
-        if (k < n) {
-            y = (u16)(k / w);
-            x = (u16)left + (u16)(k - (u32)y * w);
-            at = ((u16)top + y) * GR_LINE_BYTES + (x >> 1);
-            m = (x & 1) ? 0x0F : 0xF0;
-            s = gr_back + at;
-            d = gr_screen + at;
-            *d = (u8)((*d & ~m) | (*s & m));
-            if (each && --left_in_frame == 0) {     /* the ST waits a frame here */
-                left_in_frame = each;
-                do {
-                    mt_get_tick(&now);
-                } while (now == tick);
-                tick = now;
-            }
-        }
-        v = (v & 1) ? (v >> 1) ^ tap : v >> 1;
-    } while (v != 1);
+    /* (the pixel for each number the register gives that is below n, its
+     * place the number's row and column in the rectangle; asm/cine_blit.s
+     * does `each` of them at a time: the ST waits a frame after that
+     * many) */
+    while (!cine_dissolve_some(state, each)) {
+        do {
+            mt_get_tick(&now);
+        } while (now == tick);
+        tick = now;
+    }
 }
 
 /* ---- text ---- */
@@ -257,6 +329,12 @@ static void put(u8 c)
     while ((s16)(w + cur_x - 1) > win_right && cur_x != 0)
         newline();
     g = font + (font[0x104 + c] | (u16)font[0x204 + c] << 8);
+    if (w && (s16)(cur_x + w - 1) <= win_right && (s16)(cur_y + h - 1) <= win_bottom) {
+        /* all of it in the box: the loop below, in assembly */
+        cine_glyph_in(box + (u16)cur_y * BOX_BYTES, g, w, h, (u16)cur_x, font[2] | (u16)font[3] << 8,
+                      (u16)(box_ink & 0xFF) | (u16)box_paper << 8, BOX_BYTES);
+        h = 0;
+    }
     for (row = 0; row < h && (s16)(cur_y + row) <= win_bottom; row++) {
         for (col = 0; col < w; col++) {
             v = *g++;
@@ -405,12 +483,19 @@ void cine_text_draw(s16 x, s16 y)
         rows = (u16)(GR_LINES - y);
     for (i = 0; i < rows; i++)
         cine_copy_rows(gr_back + ((u16)y + i) * GR_LINE_BYTES + (u16)(x >> 1), box + i * BOX_BYTES, n, 1);
+    if (metering) {                     /* (a copy: a third of a 256th for 64 pixels) */
+        i = (n * (rows >> 1)) >> 4;
+        meter_add((i >> 2) + (i >> 4));
+    }
 }
 
 /* ---- input ---- */
 
 static const u16 *script;
-static u16 script_n, script_i, script_count;
+static u16 script_n, script_count;
+u16 cine_script_step;                   /* the step a test's script is at (not static: a
+                                         * timing run follows it) */
+#define script_i cine_script_step
 static u16 colours[16];
 
 void cine_palette(const u16 *c)
@@ -463,9 +548,10 @@ u16 cine_poll(void)
     if (script_n) {
         if (script_i >= script_n)
             return 0;
-        if (++script_count < script[script_i])
+        if (++script_count < (script[script_i] & 0x7FFF))
             return 0;
-        keep_picture(script_i);
+        if (!(script[script_i] & 0x8000))       /* (a timing run wants none: writing one takes a second) */
+            keep_picture(script_i);
         script_i++;
         script_count = 0;
         return 1;

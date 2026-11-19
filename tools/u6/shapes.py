@@ -55,6 +55,13 @@ a byte, the left one in the high half, 0 where the shape has none), and
 then, unless it has no mask, as many rows of mask ($F in a half where the
 shape has a pixel). The program shifts by half a byte itself to draw at
 an odd x.
+
+After the 16 bytes a shape come 6 bytes a shape for the speed of the
+drawing: where in the file, and how long, the shape's "runs" are
+(run_table: which stretches of each row are wholly the shape's, and are
+copied, and which go through the mask; what is in no run is not the
+shape's and is not touched). A shape with no mask has none, nor has a
+small one.
 """
 import os
 import struct
@@ -130,44 +137,129 @@ def gs_rows(shape, odd):
     return bytes(out)
 
 
+def gs_masks(shape, odd):
+    """The mask bytes of a shape's rows as gs_rows lays them out."""
+    pad = [None] if odd else []
+    out = []
+    for row in shape.pixels:
+        row = pad + row
+        if len(row) & 1:
+            row = row + [None]
+        out.append(bytes((0xF0 if row[i] is not None else 0) | (0x0F if row[i + 1] is not None else 0)
+                         for i in range(0, len(row), 2)))
+    return out
+
+
 def gs_file(shapes, odd, both):
     """The IIGS file's bytes. odd: the shapes drawn at odd x; both: those of
-    them drawn at even x too."""
-    head = 2 + 16 * len(shapes)
-    body, table = bytearray(), bytearray()
+    them drawn at even x too. After the table of shapes a second one, 12
+    bytes a shape: where the runs (run_table) of its even and of its odd
+    form are, and how many bytes (a long and a word each; 0 for a form it
+    has not, or one too small to be worth them)."""
+    head = 2 + 28 * len(shapes)
+    body, table, more = bytearray(), bytearray(), bytearray()
+
+    def runs_of(s, rb, shifted):
+        nonlocal body
+        runs = run_table(gs_masks(s, shifted)) if rb >= 12 and rb * s.height >= 1024 else b""
+        if len(runs) > 0xFFFF:
+            sys.exit("shapes: a shape's runs are over 64 KB")
+        at = head + len(body) if runs else 0
+        body += runs
+        return struct.pack("<IH", at, len(runs))
+
     for i, s in enumerate(shapes):
         even_at = odd_at = even_bytes = odd_bytes = 0
+        even_runs = odd_runs = struct.pack("<IH", 0, 0)
         if i not in odd or i in both:
             even_at, even_bytes = head + len(body), (s.width + 1) // 2
             body += gs_rows(s, False)
+            even_runs = runs_of(s, even_bytes, False)
         if i in odd:
             odd_at, odd_bytes = head + len(body), (s.width + 2) // 2
             body += gs_rows(s, True)
+            odd_runs = runs_of(s, odd_bytes, True)
         if max(even_bytes, odd_bytes) * 2 * s.height > 0xFFFF:
             sys.exit(f"shapes: shape {i} is over 64 KB")
         table += struct.pack("<HHHHII", s.width, s.height, even_bytes, odd_bytes, even_at, odd_at)
-    return struct.pack("<H", len(shapes)) + bytes(table) + bytes(body)
+        more += even_runs + odd_runs
+    return struct.pack("<H", len(shapes)) + bytes(table) + bytes(more) + bytes(body)
+
+
+def row_runs(mask):
+    """A row's mask bytes as runs for the drawing: [(kind, start, end)],
+    kind 1 where every byte is all the shape's (it is copied), 2 where a
+    byte is partly the shape's (it goes through the mask); bytes that are
+    not the shape's at all are in no run. A short copy between two masked
+    stretches is not worth its own run, nor is a row in many pieces worth
+    more than one."""
+    runs, i, n = [], 0, len(mask)
+    while i < n:
+        if mask[i] == 0:
+            i += 1
+            continue
+        kind = 1 if mask[i] == 0xFF else 2
+        j = i
+        while j < n and mask[j] != 0 and (1 if mask[j] == 0xFF else 2) == kind:
+            j += 1
+        runs.append([kind, i, j])
+        i = j
+    for r in runs:                      # short copies: through the mask
+        if r[0] == 1 and r[2] - r[1] < 6:
+            r[0] = 2
+    out = []
+    for r in runs:                      # neighbours of one kind: one run
+        if out and out[-1][0] == r[0] and out[-1][2] == r[1]:
+            out[-1][2] = r[2]
+        else:
+            out.append(r)
+    # A row in many pieces (leaves, rain) is one masked run from its first
+    # byte to its last: each run costs about what four masked bytes do.
+    if len(out) > 6:
+        out = [[2, out[0][1], out[-1][2]]]
+    return out
+
+
+def run_table(masks):
+    """The runs of a shape's rows as the IIGS reads them, row after row:
+    two words a run (start, with the kind in the high byte; end), and a
+    word of 0 after each row's."""
+    body = bytearray()
+    for mask in masks:
+        for kind, start, end in row_runs(mask):
+            body += struct.pack("<HH", kind << 8 | start, end)
+        body += struct.pack("<H", 0)
+    return bytes(body)
 
 
 def shp_file(shapes):
     """The introduction's file."""
-    head = 2 + 16 * len(shapes)
-    body, table = bytearray(), bytearray()
+    head = 2 + 22 * len(shapes)
+    body, table, more = bytearray(), bytearray(), bytearray()
     for i, s in enumerate(shapes):
         rb = (s.width + 1) // 2
         opaque = all(p is not None for row in s.pixels for p in row) and not s.width & 1
-        pix, mask = bytearray(), bytearray()
+        pix, mask, rows = bytearray(), bytearray(), []
         for row in s.pixels:
             row = row + [None] * (len(row) & 1)
             pix += bytes((row[k] or 0) << 4 | (row[k + 1] or 0) for k in range(0, len(row), 2))
-            mask += bytes((0xF0 if row[k] is not None else 0) | (0x0F if row[k + 1] is not None else 0)
-                          for k in range(0, len(row), 2))
+            m = bytes((0xF0 if row[k] is not None else 0) | (0x0F if row[k + 1] is not None else 0)
+                      for k in range(0, len(row), 2))
+            mask += m
+            rows.append(m)
         if rb * s.height * (1 if opaque else 2) > 0xFFFF:
             sys.exit(f"shapes: shape {i} is over 64 KB")
         table += struct.pack("<hhHHHHI", s.x0, s.y0, s.width, s.height, rb, 1 if opaque else 0,
                              head + len(body))
         body += pix if opaque else pix + mask
-    return struct.pack("<H", len(shapes)) + bytes(table) + bytes(body)
+        # (not for a small shape: its runs would be as long as itself, and
+        # are no quicker than taking every byte through the mask)
+        runs = run_table(rows) if not opaque and rb >= 12 and rb * s.height >= 1024 else b""
+        if len(runs) > 0xFFFF:
+            sys.exit(f"shapes: shape {i}'s runs are over 64 KB")
+        more += struct.pack("<IH", head + len(body) if runs else 0, len(runs))
+        body += runs
+    return struct.pack("<H", len(shapes)) + bytes(table) + bytes(more) + bytes(body)
 
 
 def pic_file(planar):
@@ -197,8 +289,9 @@ def overlay_file(planes):
     """INTRO_2A.NEW: a whole screen as four bitplanes one after another
     (8,000 bytes each; U.PRG FX_buildMask and FX_maskedCopy, text+0x10f34
     and 0x10ecc, lay it over the page wherever its pixel is not 0): the
-    eight bytes, the 32,000 bytes of the IIGS's screen, and as many of
-    mask ($F in a half where the pixel is not 0)."""
+    eight bytes, the 32,000 bytes of the IIGS's screen, as many of mask
+    ($F in a half where the pixel is not 0), and its runs (run_table),
+    after a word that says how many bytes they are."""
     if len(planes) != 32000:
         sys.exit("shapes: not a whole-screen overlay")
     pix, mask = bytearray(32000), bytearray(32000)
@@ -209,7 +302,8 @@ def overlay_file(planes):
             lo = sum((b[p] >> (6 - 2 * k) & 1) << p for p in range(4))
             pix[i * 4 + k] = hi << 4 | lo
             mask[i * 4 + k] = (0xF0 if hi else 0) | (0x0F if lo else 0)
-    return PIC_HEAD + bytes(pix) + bytes(mask)
+    runs = run_table([bytes(mask[y * 160:(y + 1) * 160]) for y in range(200)])
+    return PIC_HEAD + bytes(pix) + bytes(mask) + struct.pack("<H", len(runs)) + runs
 
 
 def palette(prg, at=END_PALETTES, n=0):

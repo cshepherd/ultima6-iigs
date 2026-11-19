@@ -112,7 +112,9 @@ def capture(args):
             return f" :{n}" if n > 1 else ""
 
         def shot(k):
-            return (f"savebin {os.path.join(out, f'{k:02d}.ram')} $0 ${RAM_BYTES:x}\n"
+            # (the vertical blank counter first, for --timing: Hatari prints it)
+            return (("e VBL\n" if args.timing else "")
+                    + f"savebin {os.path.join(out, f'{k:02d}.ram')} $0 ${RAM_BYTES:x}\n"
                     f"savebin {os.path.join(out, f'{k:02d}.io')} $ff8200 $60\n")
 
         for k, n in enumerate(polls):
@@ -131,6 +133,17 @@ def capture(args):
             f"b pc = ${text + POLL_EXIT:x}{count(polls[0])} :once :trace :file {os.path.join(work, 'poll0.ini')}\n")
         r = hatari(hd, start, args.vbls)
         got = [k for k in range(len(polls)) if os.path.exists(os.path.join(out, f"{k:02d}.ram"))]
+        if args.timing:
+            import re
+            vbls = [int(m) for m in re.findall(r"> e VBL\s*\n= [^#\n]*#(\d+) \(dec\)", r.stdout + r.stderr)]
+            if vbls:
+                print("--- the ST: frames a step, and a look at the keyboard")
+                total = 0
+                for k in range(1, len(vbls)):
+                    frames = vbls[k] - vbls[k - 1]
+                    total += frames
+                    print(f"  step {k:2d}: {polls[k]:4d} askings, {frames:5d} frames, {frames / polls[k]:6.2f} each")
+                print(f"  all: {sum(polls[1:len(vbls)])} askings, {total} frames ({total / 60:.1f} s)")
         if len(got) != len(polls):
             print(f"st_ending: {len(got)} of {len(polls)} pictures before the program ended "
                   f"(or {args.vbls} vertical blanks passed)")
@@ -166,6 +179,7 @@ def main():
     c.add_argument("--seed", type=lambda v: int(v, 0), default=0x1235)
     c.add_argument("--polls", required=True)
     c.add_argument("--vbls", type=int, default=60000)
+    c.add_argument("--timing", action="store_true", help="print how many frames each step took")
     args = ap.parse_args()
     sys.exit(capture(args))
 

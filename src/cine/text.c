@@ -12,6 +12,7 @@
 #include "pfile.h"
 
 void *decompress(int handle, unsigned long offset, void *dest, unsigned work);  /* src/engine/lzw.c */
+void cine_glyph(u8 *row, const u8 *glyph, u16 w, u16 h, u16 x, u16 font, u16 window);  /* asm/cine_blit.s */
 
 static struct textwin *cur;             /* TXT_cur */
 
@@ -74,6 +75,14 @@ static void glyph(u8 c)
     s16 y = cur->y;
 
     g = font + (font[0x104 + c] | (u16)font[0x204 + c] << 8);
+    if (w)
+        sg_writing(base, y, y + (s16)h - 1);
+    if (w && y >= 0 && y + (s16)h <= GR_LINES && cur->x >= 0 && cur->x + (s16)w <= 320) {
+        /* all of it on the page: the loop below, in assembly */
+        cine_glyph(base + (u16)y * GR_LINE_BYTES, g, w, h, (u16)cur->x, font[2] | (u16)font[3] << 8,
+                   (u16)(cur->fg & 0xFF) | (u16)cur->bg << 8);
+        h = 0;
+    }
     for (row = 0; row < h; row++, y++) {
         if (y < 0 || y >= GR_LINES || cur->x < 0 || cur->x + (s16)w > 320) {
             g += w;
@@ -95,7 +104,7 @@ static void glyph(u8 c)
         }
     }
     if (w)
-        sg_touched(base, cur->x, cur->y, cur->x + (s16)w - 1, cur->y + (s16)h - 1);
+        sg_touched(base, cur->x, cur->y, cur->x + (s16)w - 1, cur->y + (s16)height() - 1);
     cur->x += (s16)w;
     if (cur->rect->right <= cur->x)
         cur->x = cur->rect->right;

@@ -150,7 +150,7 @@ $(B)/Ultima6: $(GAME_C) $(GAME_ASM) $(HEADERS) $(FCC_RT) $(B)/gen/pixmap_tab.h $
 
 # The ST's END.PRG as a program of its own (src/ending), on what the ST's
 # picture programs share (src/cine). The game quits into it.
-ENDING_C   := src/ending/ending.c src/cine/cine.c src/engine/farmem.c src/engine/lzw.c \
+ENDING_C   := src/ending/ending.c src/cine/cine.c src/cine/mvn.c src/engine/farmem.c src/engine/lzw.c \
               src/platform/iigs/video.c src/platform/iigs/dbglog.c $(PLATFORM_C)
 ENDING_ASM := asm/gs_glue.s asm/cine_blit.s
 HEADERS    += src/cine/cine.h
@@ -164,15 +164,19 @@ $(B)/Ending: $(ENDING_C) $(ENDING_ASM) $(HEADERS) $(FCC_RT) $(B)/gen/end_text.h
 
 # The ST's U.PRG as a program of its own (src/intro), on src/cine/stage.c.
 # It quits into the game.
-INTRO_C   := src/intro/intro.c src/cine/stage.c src/cine/text.c src/engine/farmem.c src/engine/lzw.c \
+INTRO_C   := src/intro/intro.c src/cine/stage.c src/cine/text.c src/cine/mvn.c src/engine/farmem.c \
+             src/engine/lzw.c \
              src/platform/iigs/video.c src/platform/iigs/dbglog.c $(PLATFORM_C)
-INTRO_ASM := asm/gs_glue.s asm/cine_blit.s
+INTRO_ASM := asm/gs_glue.s asm/cine_blit.s asm/cine_intro.s
 HEADERS   += src/cine/stage.h
 
+# (make INTRO_DEFS=-DSTAGE_STATS, after touching src/cine/stage.c: a test's
+# log then says, for each step of its script, what was drawn, drawn again,
+# compared and given to the screen.)
 $(B)/Intro: $(INTRO_C) $(INTRO_ASM) $(HEADERS) $(FCC_RT) $(B)/gen/intro_text.h $(B)/gen/pointer_tab.h
 	@mkdir -p $(@D)
 	$(FCC_BUILD) --express -o $@ --map $(B)/Intro.map --work $(B)/work-intro \
-	    -DGR_C -Isrc/cine -Isrc/engine -Isrc/platform/iigs -Iinclude -I$(B)/gen $(INTRO_C) $(INTRO_ASM)
+	    -DGR_C $(INTRO_DEFS) -Isrc/cine -Isrc/engine -Isrc/platform/iigs -Iinclude -I$(B)/gen $(INTRO_C) $(INTRO_ASM)
 
 # The volume as it would be installed: the programs beside their DATA folder.
 $(B)/ultima6.po: $(B)/Ultima6 $(B)/Ending $(B)/Intro $(B)/data/manifest.txt $(GSDATA) tools/make_volume.sh
