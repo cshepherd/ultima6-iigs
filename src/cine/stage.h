@@ -45,9 +45,18 @@ void sg_touched(u8 *base, s16 left, s16 top, s16 right, s16 bottom);
  * (LZW_loadFileInto(name, page, 0)). 0 if it could not be read. */
 u16 sg_picture(u8 *page, const char *name);
 
+/* A whole-screen picture with a mask (tools/u6/shapes.py overlay) read
+ * into memory (LZW_loadFileInto(name, FxBufferPtr) and FX_buildMask), and
+ * laid over the page being drawn wherever it has a pixel: all of it
+ * (FX_maskedCopy), or what is right of x, rounded down to eight pixels,
+ * moved to the page's left edge (FX_wipeColumn(x)). */
+u16 sg_overlay_load(const char *name);
+void sg_overlay(u16 x);
+
 /* ---- colours ---- */
 
 void sg_palette(const u16 *colours);    /* GR_setPalette: 16 colours, $0RGB */
+void sg_palette_next(const u16 *colours);       /* PAL_pending: at the next sg_flip */
 void sg_fade_in(const u16 *colours);    /* PAL_fadeInTo: from black, 16 frames */
 void sg_fade_out(const u16 *colours);   /* PAL_fadeOutFrom: to black, 18 frames */
 void sg_wait_frame(void);               /* WaitVBL */
@@ -80,10 +89,44 @@ void sg_mouse_hide(void);               /* MouseHide */
  * the DATA folder as INPICnn (its 32,000 bytes and its 16 colours), and
  * then, kind 1: key a goes into the buffer; kind 2: the mouse is at (a,
  * b) with buttons c; kind 0: nothing. After the last step the program
- * stops where it is (sg_script_over is called and must not return).
- * tools/oracle/st_intro.py does the same to the original. */
+ * goes on until it ends (the caller then calls sg_script_over itself) or
+ * has asked SG_IDLE times more, and sg_script_over is called: it must not
+ * return. tools/oracle/st_intro.py does the same to the original. */
+#define SG_IDLE 400
 void sg_script(const u16 *steps, u16 n);
+u16 sg_scripted(void);                  /* under a test? */
 extern void sg_script_over(void);
+
+/* ---- text (src/cine/text.c) ---- */
+
+/* A text window, as the ST's record has it: its rectangle, the cursor
+ * (page coordinates), the font, ink and paper, a string being put
+ * together and where it ends, and how its lines sit (0 from the left, 1
+ * to the right, 2 in the middle, 3 spread to both sides). */
+struct textwin {
+    struct surf *rect;
+    s16 x, y;
+    u8 *font;
+    u8 fg, bg;
+    char *buf, *wr;
+    u8 align;
+};
+
+u8 *tx_load_font(void);                 /* LZW_loadFile("u6.set"): the font, or 0 */
+void tx_use(struct textwin *w);         /* TXT_setContext */
+void tx_gotoxy(s16 x, s16 y);           /* TXT_gotoxy */
+void tx_putch(u16 c);                   /* TXT_putch */
+u16 tx_width(u8 c);                     /* a glyph's width */
+void tx_clear(void);                    /* TXT_clear */
+void tx_clear_line(void);               /* TXT_clearLine */
+void tx_clear_to_bottom(void);          /* TXT_clearToBottom */
+/* TXT_sprintf(format) is tx_rewind, then the format's pieces with tx_add
+ * and tx_add_char, and tx_wrapped where the format has %P;
+ * TXT_sprintfAppend is the same without tx_rewind. */
+void tx_rewind(void);
+void tx_add(const char *s);
+void tx_add_char(u8 c);
+void tx_wrapped(void);                  /* TXT_printWrapped of the window's string */
 
 /* ---- chance ---- */
 

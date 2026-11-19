@@ -95,6 +95,10 @@ unsigned short em_event_avail(unsigned short mask, EventRecord *ev,
                               unsigned short *got);
 unsigned short em_flush_events(unsigned short mask, unsigned short stop_mask);
 unsigned short mt_get_tick(unsigned long *ticks);
+/* ReadTimeHex: four words as they come off the stack: second (low byte)
+ * and minute; hour and year - 1900; day - 1 and month - 1; a zero byte
+ * and the day of the week. */
+unsigned short mt_read_time_hex(unsigned short *words);
 /* Heartbeat tasks (a record: link, count, $A55A, code) and IntSource
  * (2: enable VBL interrupts). task is a 24-bit address. */
 unsigned short mt_set_heartbeat(unsigned long task);

@@ -189,6 +189,12 @@ unsigned short em_flush_events(unsigned short mask, unsigned short stop_mask)
 
 unsigned short mt_get_tick(unsigned long *ticks) { return call_long_result(0x2503, ticks); }
 
+/* ReadTimeHex: the four words it leaves, as they come off the stack. */
+unsigned short mt_read_time_hex(unsigned short *words)
+{
+    return tool_call(0x0D03, 0, 0, words, 4);
+}
+
 static unsigned short call_long(unsigned short num, unsigned long v)
 {
     unsigned short in[2];

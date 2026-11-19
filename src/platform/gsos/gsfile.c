@@ -82,6 +82,19 @@ unsigned short gs_quit_into(const char *name)
     return 0;
 }
 
+/* Is there a file `name` beside the DATA folder? */
+unsigned short gs_beside(const char *name)
+{
+    unsigned short pb[4];
+
+    if (put_path(name))
+        return 0;
+    pb[0] = 2;                          /* GetFileInfo: pathname, access */
+    pb[1] = LO(gpath);
+    pb[2] = HI(gpath);
+    return gsos_call(GS_GETFILEINFO, pb) == 0;
+}
+
 static unsigned short set_mark(unsigned short ref, unsigned long pos)
 {
     unsigned short pb[5];

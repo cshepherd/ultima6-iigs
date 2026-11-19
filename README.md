@@ -28,6 +28,25 @@ quest took. Run beside the original with the same keys at the same
 moments, every picture it shows is the ST's pixel for pixel
 (`make test-ending`).
 
+The introduction is there too, as a third program: the ST's `U.PRG`,
+all of it but "Transfer a Character" (from an Ultima V disk). The
+opening pictures and scenes (at home, the storm, the stones and the
+moongate), the main menu, the introduction itself (the arrival in
+Britannia), the acknowledgements, and character creation (name, sex,
+portrait, the walk to the gypsy's wagon, her vials and seven questions,
+the flask). Given the same keys at the same moments as the original,
+every picture it shows is the ST's pixel for pixel, 162 of them, and
+the saved game with a new Avatar in it is the ST's byte for byte
+(`make test-intro`). Where the ST refuses to make a character once a
+game is in progress ("run the install program"), it asks whether to
+begin a new one, and does.
+
+On the release volume (`make release`) the program to start, `Ultima6`,
+is this introduction, as on the ST; "Journey Onward" goes on into the
+game (`Game` beside it), and the game into the ending. The volume the
+tests use has the game as `Ultima6` and the introduction as `Intro`,
+and `make run` starts the game directly.
+
 What runs today: the original game, from the ST's saved game, by keyboard
 and mouse: walking, fighting, dying and being raised, casting (all
 eight circles), talking (some fifty people tried), the status pages,
@@ -66,9 +85,7 @@ Not there yet:
 - Only MAME has run it, with 2 to 8 MB (1 MB is not enough): the program
   is 680 KB and takes about 660 KB more, nearly all of it once at
   start-up (the tiles are 490 KB). No real IIGS yet.
-- The intro and character creation are another ST program (`U.PRG`),
-  not ported: the game starts from the saved game on the ST's disk, the
-  Avatar it comes with.
+- "Transfer a Character" in the introduction's menu does nothing.
 
 Things learned that the plan did not know:
 
@@ -138,12 +155,14 @@ The ST's right button is the click with Open-Apple or Option held (or a
 second button, on a mouse that has one). The left arrow key is Control-H to this
 keyboard, so the game's Control-H ("help") is not to be had.
 
-`make run` starts it in a MAME window. For a real IIGS or another
+`make run` starts the game in a MAME window. For a real IIGS or another
 emulator, `make release` leaves `build/release/ultima6.po`: a ProDOS
-volume with the program, `Ultima6`, and its `DATA` folder
-(`ultima6.hdv` beside it is the same bytes, the name a CFFA3000 wants).
-Mount it, or copy both anywhere and keep them together, and launch
-`Ultima6` under GS/OS (System 6, 2 MB or more). The volume holds the
+volume with the program to start, `Ultima6` (the introduction and its
+menu), the two it goes on into, `Game` and `Ending`, and their `DATA`
+folder (`ultima6.hdv` beside it is the same bytes, the name a CFFA3000
+wants). Mount it, or copy the four anywhere and keep them together, and
+launch `Ultima6` under GS/OS (System 6, 2 MB or more). Esc skips the
+opening; J at the menu is "Journey Onward". The volume holds the
 game's data as converted from your own disks: yours to use, not to pass
 on.
 
@@ -169,10 +188,12 @@ make test-host       # asset tools against the original files; the game source f
 make test-gsos       # toolchain and platform probe under GS/OS in MAME
 make test-game       # the game in MAME: start-up, tile self-test, clean quit, a walk, a mouse click,
                      # a save with a write that fails
-make test-st         # against the original game in Hatari (about 10 min, four scripts at a time): start-up,
-                     # test-play (the key and mouse scripts of tests/play on both machines), and
-                     # test-ending (the ending against END.PRG)
+make test-st         # against the original game in Hatari (about 20 min, four scripts at a time): start-up,
+                     # test-play (the key and mouse scripts of tests/play on both machines),
+                     # test-ending (the ending against END.PRG) and test-intro (the introduction
+                     # against U.PRG, and from it into the game)
 make release         # build/release: the volume to play from, the program with its icon
+make test-release    # that volume: from the introduction into the game by the keyboard
 make release-shot    # build/release/finder: that volume opened in the Finder, as pictures
 make shot            # build/shot.png
 make run             # play it in a MAME window
@@ -196,7 +217,7 @@ before anything uses them: every test assumes exactly those bytes.
 | Path | Contents |
 |---|---|
 | `src/game/` | the game: the MS-DOS source, adapted (`docs/PORTING.md`) |
-| `src/ending/`, `src/cine/` | the ending, a program of its own (the ST's `END.PRG`), and what it stands on: shapes, pages, text |
+| `src/ending/`, `src/intro/`, `src/cine/` | the ending and the introduction, programs of their own (the ST's `END.PRG` and `U.PRG`), and what they stand on: shapes, pages, text (`cine.c` for the ending; `stage.c` and `text.c` for the introduction) |
 | `src/engine/` | what the game stands on: tiles, graphics calls, sprites, the map view's cache, LZW, keyboard, far memory, the program's `main` |
 | `src/platform/gsos/`, `src/platform/iigs/` | GS/OS files, Toolbox calls, the screen, the log |
 | `asm/` | start-up, Toolbox glue, the blitters (`gr_blit.s`), and the game's hottest loops (`objlist.s`) |

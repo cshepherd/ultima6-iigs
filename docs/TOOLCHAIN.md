@@ -58,6 +58,9 @@ Forms fcc does not parse (each has a spelling it does):
 | Not this | This |
 |---|---|
 | `(table[i]).field` | `table[i].field` |
+| `a[8] = a[7];` and `&a[i]` for an array of structs ("struct-array indexed access requires '.field'") | the fields one by one; `a + i` |
+| `p = table_of_struct_pointers[k]; p += n;` (an internal error: "struct-pointer stride with unknown struct id") | pick the pointer in a small function that returns `struct x *` |
+| `static const char *t[4][8] = { { "a", ... } }` ("expected integer constant in initializer") | one dimension: `t[4 * 8]` |
 | `array3d[i]` as a pointer (partial decay) | `&array3d[i][0][0]` |
 | `rec->arr[i].sub.raw[j]` read as a value | through `p = &rec->arr[i]` |
 | `((T *)p)->arr[y][x]` | a pointer variable of type `T *` |

@@ -22,7 +22,9 @@ left, 2 right) and gives no key; "N:-" only takes the picture.
 
 Its random numbers (sparkles, the order of the gypsy's questions) start
 from the clock: SeedRand15 (text+0xcdcc) is given --seed instead (default
-0x1235).
+0x1235). Its mouse pointer is kept off the pictures (MouseShow is made to
+do nothing) unless --pointer asks for it, and the clock on the wall of its
+first scene, which shows the time of day, is not drawn.
 
 --savegame DIR: the SAVEGAME folder the program finds (character creation
 writes the new character into its OBJLIST); OUT/OBJLIST is that file as
@@ -52,6 +54,10 @@ import u6st  # noqa: E402
 SHA256 = "93d9d9de5af1b22e5e86039eeacdc21d9b62892de54a06945d0948c3ccdf0e80"   # U.PRG, 99,456 bytes
 HAS_KEY, HAS_KEY_END = 0x112CE, 0x11314   # KBD_hasKey, and KBD_get after it: no address in them
 SEED = 0xCDCC                             # SeedRand15: the seed arrives in D0
+MOUSE_SHOW = 0xCE0C                       # MouseShow: made to do nothing (--pointer leaves it)
+CLOCK = 0x18BE                            # the first scene's clock, which shows the time of day: taken away
+EXIT = 0x0FE0                             # exit: the program is leaving
+IDLE = 400                                # askings after the last step that mean "waiting" (stage.h SG_IDLE)
 KBD_READ, KBD_WRITE, KBD_RING = 0x17898, 0x17899, 0x1B616   # the buffer: two index bytes, 100 words
 MOUSE_X, MOUSE_Y, MOUSE_BUTTONS = 0x118F8, 0x118FA, 0x1B604
 RAM_BYTES = st_frame.RAM_BYTES
@@ -130,6 +136,8 @@ def capture(args):
         def count(n):
             return f" :{n}" if n > 1 else ""
 
+        quit = os.path.join(work, "quit.ini")
+        open(quit, "w").write("quit 0\n")
         given = 0                       # keys put into the buffer so far
         for k, (n, key, mouse) in enumerate(steps):
             step = os.path.join(work, f"step{k}.ini")
@@ -148,17 +156,25 @@ def capture(args):
             if k + 1 < len(steps):
                 do += (f"b pc = ${text + HAS_KEY:x}{count(steps[k + 1][0] + 1)} :once :trace "
                        f":file {os.path.join(work, f'step{k + 1}.ini')}\n")
+            elif args.stop:
+                do += "quit 0\n"
             else:
-                do += "quit 0\n" if args.stop else ""
+                # on by itself until it ends, or has asked IDLE times more
+                do += (f"b pc = ${text + EXIT:x} :once :trace :file {quit}\n"
+                       f"b pc = ${text + HAS_KEY:x} :{IDLE + 1} :once :trace :file {quit}\n")
             open(step, "w").write(do)
         seed = os.path.join(work, "seed.ini")
-        open(seed, "w").write(f"r d0=${args.seed:x}\n")
+        # (and no pointer on the pictures: the port's is the IIGS's own
+        # cursor, which is not part of its screen's memory either)
+        open(seed, "w").write(f"r d0=${args.seed:x}\n" + f"w ${text + CLOCK:x} $4e $75\n"
+                              + ("" if args.pointer else f"w ${text + MOUSE_SHOW:x} $4e $75\n"))
         start = os.path.join(work, "start.ini")
         open(start, "w").write(
             f"b pc = ${text + SEED:x} :once :trace :file {seed}\n"
             f"b pc = ${text + HAS_KEY:x}{count(steps[0][0])} :once :trace "
             f":file {os.path.join(work, 'step0.ini')}\n")
-        r = st_ending.hatari(hd, start, args.vbls)
+        # (the program writes the saved game's OBJLIST when a character is made)
+        r = st_ending.hatari(hd, start, args.vbls, protect=False)
         got = [k for k in range(len(steps)) if os.path.exists(os.path.join(out, f"{k:02d}.ram"))]
         if len(got) != len(steps):
             print(f"st_intro: {len(got)} of {len(steps)} pictures before the program ended "
@@ -196,7 +212,10 @@ def main():
     c.add_argument("--script", required=True)
     c.add_argument("--savegame", help="a SAVEGAME folder for the program to find")
     c.add_argument("--vbls", type=int, default=60000)
-    c.add_argument("--stop", action="store_true", help="end the run at the last step")
+    c.add_argument("--stop", action="store_true",
+                   help="end the run at the last step (else: when the program ends, or has asked "
+                        "400 times more)")
+    c.add_argument("--pointer", action="store_true", help="leave the mouse pointer on the pictures")
     args = ap.parse_args()
     sys.exit(capture(args))
 

@@ -43,7 +43,11 @@ CADIUS    := tools/cadius_strict.sh
 FCC_BUILD := FGX=$(FGX) $(PY) tools/fcc/fccbuild.py
 VOL       := ULTIMA6
 
-.PHONY: all test test-host test-gsos test-game test-oracle test-data test-state test-play test-ending test-st shot run function-map release release-shot clean
+# A recipe that fails leaves nothing behind to be taken for its result
+# (a volume half filled, say).
+.DELETE_ON_ERROR:
+
+.PHONY: all test test-host test-gsos test-game test-oracle test-data test-state test-play test-ending test-intro test-st shot run function-map release test-release release-shot clean
 all: $(B)/Ultima6 $(B)/ultima6.po $(B)/sys.po
 
 # ---- the original game files ------------------------------------------------
@@ -69,7 +73,7 @@ $(B)/gen/gs_ids.h: tests/gsos/gs_cases.h tests/common/case_ids.py tests/common/c
 # What the IIGS reads instead of the ST's tile files (docs/TILE_FORMAT.md).
 U6TOOLS := tools/u6/u6st.py
 GSDATA  := $(B)/gsdata/TILES.GS\#060000 $(B)/gsdata/PAPER.GS\#060000 $(B)/gsdata/END.GS\#060000 \
-           $(B)/gsdata/INTRO.SHP\#060000
+           $(B)/gsdata/INTRO.SHP\#060000 $(B)/gsdata/NEWGAME/OBJLIST\#060000
 
 $(B)/gsdata/TILES.GS\#060000: tools/u6/tiles.py $(U6TOOLS) $(B)/data/manifest.txt
 	$(PY) tools/u6/tiles.py convert $(B)/data '$@'
@@ -95,13 +99,23 @@ $(B)/gen/end_text.h: tools/u6/endtext.py $(U6TOOLS)
 # is in the folder. And its words and palettes out of U.PRG.
 INTRO_LIBS := TITLE:TITLE MAINMENU:MAINMENU BLOCKS:BLOCKS VELLUM1:VELLUM1 MONTAGE:MONTAGE WOODS:WOODS \
               GYPSY:GYPSY INTRO_1:INTRO1 INTRO_2:INTRO2 INTRO_3:INTRO3 INTRO:INTRO
-INTRO_PICS := INTRO_1A:INTRO1A INTRO_1B:INTRO1B INTRO_2A:INTRO2A
+INTRO_PICS := INTRO_1A:INTRO1A INTRO_1B:INTRO1B
 $(B)/gsdata/INTRO.SHP\#060000: tools/u6/shapes.py $(U6TOOLS)
 	@mkdir -p $(@D)
 	@for p in $(INTRO_LIBS); do \
 	    $(PY) tools/u6/shapes.py shp $(GAME_DATA) $${p%%:*}.NEW "$(B)/gsdata/$${p##*:}.SHP#060000" || exit 1; done
 	@for p in $(INTRO_PICS); do \
 	    $(PY) tools/u6/shapes.py pic $(GAME_DATA) $${p%%:*}.NEW "$(B)/gsdata/$${p##*:}.PIC#060000" || exit 1; done
+	@$(PY) tools/u6/shapes.py overlay $(GAME_DATA) INTRO_2A.NEW "$(B)/gsdata/INTRO2A.OVL#060000"
+
+# A saved game to begin a new game from: the ST disk's own, which is the
+# game's first moment, with its Avatar taken out (OBJLIST $1C72: the
+# portrait + 1, 0 for "none yet"). Create a Character puts it in place of
+# a game in progress (src/intro/intro.c).
+$(B)/gsdata/NEWGAME/OBJLIST\#060000: $(B)/data/manifest.txt Makefile
+	@rm -rf $(@D) && mkdir -p $(@D)
+	@cp $(B)/data/SAVEGAME/*\#060000 $(@D)/
+	@$(PY) -c "import sys; p = sys.argv[1]; b = bytearray(open(p, 'rb').read()); b[0x1C72] = 0; open(p, 'wb').write(b)" '$@'
 
 $(B)/gen/intro_text.h: tools/u6/introtext.py tools/u6/endtext.py $(U6TOOLS)
 	@mkdir -p $(@D)
@@ -150,7 +164,7 @@ $(B)/Ending: $(ENDING_C) $(ENDING_ASM) $(HEADERS) $(FCC_RT) $(B)/gen/end_text.h
 
 # The ST's U.PRG as a program of its own (src/intro), on src/cine/stage.c.
 # It quits into the game.
-INTRO_C   := src/intro/intro.c src/cine/stage.c src/engine/farmem.c \
+INTRO_C   := src/intro/intro.c src/cine/stage.c src/cine/text.c src/engine/farmem.c src/engine/lzw.c \
              src/platform/iigs/video.c src/platform/iigs/dbglog.c $(PLATFORM_C)
 INTRO_ASM := asm/gs_glue.s asm/cine_blit.s
 HEADERS   += src/cine/stage.h
@@ -194,11 +208,19 @@ $(B)/gen/Ultima6.rfork: $(B)/gen/icon-32.bin $(B)/gen/icon-16.bin tools/gsos_rfo
 	$(PY) tools/gsos_rfork.py --name ULTIMA6 --large $(B)/gen/icon-32.bin --small $(B)/gen/icon-16.bin \
 	    -o $@ --desktop $(B)/gen/Desktop.rfork --path :$(VOL):Ultima6
 
-release: $(B)/ultima6.po $(B)/gen/Ultima6.rfork $(B)/gen/Desktop.rfork
+# On the release volume the program one starts, "Ultima6" (with the icon),
+# is the introduction, as the ST's loader starts U.PRG; the game is "Game"
+# beside it, and the introduction quits into it (src/intro/intro.c
+# game_program). The volume the tests use has the game as "Ultima6" and
+# the introduction as "Intro".
+release: $(B)/ultima6.po $(B)/Intro $(B)/gen/Ultima6.rfork $(B)/gen/Desktop.rfork
 	@rm -rf $(REL) && mkdir -p $(REL)/stage
 	cp $(B)/ultima6.po $(REL)/ultima6.po
 	$(CADIUS) DELETEFILE $(REL)/ultima6.po /$(VOL)/Ultima6 --quiet >/dev/null
-	cp $(B)/Ultima6 $(REL)/stage/Ultima6\#B30000
+	$(CADIUS) DELETEFILE $(REL)/ultima6.po /$(VOL)/Intro --quiet >/dev/null
+	cp $(B)/Ultima6 $(REL)/stage/Game\#B30000
+	$(CADIUS) ADDFILE $(REL)/ultima6.po /$(VOL)/ $(REL)/stage/Game\#B30000 --quiet >/dev/null
+	cp $(B)/Intro $(REL)/stage/Ultima6\#B30000
 	cp $(B)/gen/Ultima6.rfork $(REL)/stage/Ultima6\#B30000_ResourceFork.bin
 	$(CADIUS) ADDFILE $(REL)/ultima6.po /$(VOL)/ $(REL)/stage/Ultima6\#B30000 --quiet >/dev/null
 	$(CADIUS) CREATEFOLDER $(REL)/ultima6.po /$(VOL)/Icons --quiet >/dev/null
@@ -216,6 +238,11 @@ release: $(B)/ultima6.po $(B)/gen/Ultima6.rfork $(B)/gen/Desktop.rfork
 	   shasum -a 256 $(REL)/ultima6.po $(REL)/ultima6.hdv; } > $(REL)/VERSION.txt
 	@cat $(REL)/VERSION.txt
 	@$(CADIUS) CATALOG $(REL)/ultima6.po | grep -E "Ultima6|Desktop|Free :"
+
+# The release volume's own arrangement tried: from the introduction into
+# the game ("Game" there) by the keyboard.
+test-release: release $(B)/sys-intro.po
+	$(PY) tests/game/intro_chain.py --build $(B) --volume $(REL)/ultima6.po
 
 # The release volume as the Finder shows it, to look at: build/release/finder.
 release-shot: release
@@ -306,7 +333,41 @@ test-ending: $(B)/sys.po $(B)/sys-ending.po $(B)/ultima6.po
 	    --polls 3,7,2,40,5,1,9,60,4,4,30,2,2,80,1,6,3,12,1,1,1,1,1,1,1,1,1,1,1,1,2,2,2,2,2,2,2,2,2,2
 	$(PY) tools/oracle/ending_test.py --build $(B) --through-game
 
-test-st: test-oracle test-data test-state test-play test-ending
+# The introduction against the ST's U.PRG, picture by picture (the script:
+# "at the n-th asking for a key, a picture, and this key"): the opening
+# pictures and the menu; the acknowledgements; the three opening scenes
+# from end to end; the introduction (its pictures in the dark are taken
+# 450 askings after a fade: the ST's colours are a frame late there); the
+# name, sex and portrait screens; and the whole
+# of character creation, where the saved game each leaves must be the same
+# too. The last two from a saved game with no Avatar (--fresh): with one,
+# the ST refuses in the end and the IIGS asks at the start.
+INTRO_TEST := $(PY) tools/oracle/intro_test.py --build $(B)
+test-intro: $(B)/sys-intro.po $(B)/sys.po $(B)/ultima6.po
+	$(INTRO_TEST) --name menu "3:esc 200:- 400:- 50:-"
+	$(INTRO_TEST) --name logos "30:- 40:- 20:esc 100:- 7:j"
+	$(INTRO_TEST) --name credits "1:esc 30:a 20:- 10:space 20:- 10:space 20:- 10:space 20:- 10:space 60:-"
+	$(INTRO_TEST) --name scenes --seconds 3000 "30:- 60:- 20:- 45:space 20:space 30:space 20:- 30:- 10:space \
+	    10:- 10:space 10:- 10:space 5:- 5:- 25:- 5:space 8:- 25:- 5:space 15:- 5:space 8:- 20:- 5:space 10:- \
+	    30:- 20:space 8:- 15:- 5:space 8:- 15:- 5:space 8:- 5:space 8:- 5:space 20:- 20:- 25:- 20:- 20:- 5:space \
+	    100:-"
+	$(INTRO_TEST) --name arrival --seconds 3000 "1:esc 30:i 8:- 20:- 5:space 15:- 5:space 20:- 40:- 10:space \
+	    15:- 5:space 15:- 5:space 10:- 5:space 20:- 20:- 30:- 5:space 12:- 5:space 12:- 5:space 15:- 40:- 5:space \
+	    12:- 5:space 450:- 5:space 450:- 5:space 450:- 5:space 30:- 5:space 10:- 30:- 30:- 20:space 15:- 40:- \
+	    10:space 12:- 5:space 30:- 60:- 10:space 12:- 5:space 60:-"
+	$(INTRO_TEST) --name vellum --fresh "1:esc 30:c 25:B 3:o 3:b 45:- 5:return 30:m 20:- 10:p 10:s 10:- 5:a 30:esc 60:-"
+	$(INTRO_TEST) --name gypsy --fresh "1:esc 30:c 25:B 3:o 3:b 5:return 30:m 20:c 12:- 8:a 6:- 14:- 20:a \
+	    20:a 20:a 20:- 10:a 25:a 25:b 25:a 25:b 25:b 25:a 25:a 25:a 12:- 8:a 20:a 20:a 20:a"
+	@# IIGS only: the same character made over a game in progress ("Begin a
+	@# new one in its place?" y), which must leave the saved game the ST
+	@# left from a fresh one; and from the introduction into the game by
+	@# the real keyboard.
+	$(INTRO_TEST) --name anew --iigs-only build/oracle/intro-gypsy/OBJLIST "1:esc 30:c 20:- 5:y 25:B 3:o \
+	    3:b 5:return 30:m 20:c 12:- 8:a 6:- 14:- 20:a 20:a 20:a 20:- 10:a 25:a 25:b 25:a 25:b 25:b 25:a 25:a \
+	    25:a 12:- 8:a 20:a 20:a 20:a"
+	$(PY) tests/game/intro_chain.py --build $(B)
+
+test-st: test-oracle test-data test-state test-play test-ending test-intro
 
 shot: $(B)/sys.po $(B)/ultima6.po
 	$(PY) tools/run_game.py --build $(B) --wait 25 --shot $(B)/shot.png

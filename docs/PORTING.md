@@ -433,6 +433,109 @@ written in figures (the ST has words up to twenty-nine and prints what
 lies behind its table), and the dissolves take their pixels in another
 order (the same picture when done, which is all a test can see).
 
+## The introduction
+
+`U.PRG` is the first of the ST's programs: the opening scenes, the main
+menu, character creation, the introduction, the acknowledgements. Here it
+is `Intro` (`src/intro/intro.c`), all of it but "Transfer a Character"
+(from an Ultima V disk), whose menu line does nothing. It quits into the
+game as the game quits into its ending; on the release volume it is the
+program one starts (`Ultima6`, with the game as `Game` beside it), as
+the ST's loader starts `U.PRG`. Its functions are `U.PRG`'s, under the
+names the decompilation gives them, and a faithful copy matters more
+here than in the ending: the program keeps a dozen rectangle records
+that it points now at one page, now at the other, and what is on the
+screen depends on which page each was last pointed at.
+
+`src/cine/stage.c` is what it stands on, a call for each of the ST
+program's own:
+
+- *Two pages.* The ST shows either of two pages of memory and draws on
+  the other, or sometimes on the one showing. The IIGS shows one place,
+  so both pages are memory and the screen is kept a copy of the one
+  "showing": all of it on a flip, the rectangle just drawn when the
+  program draws on the showing page.
+- *Shapes.* `GR_drawShape` cuts a shape off exactly at the page's left
+  and right and top, and below the bottom of the surface it is given
+  (its other sides do not count); read from the 68000 code, which works
+  in words of 16 pixels and still comes out exact. The libraries are
+  converted when building (`tools/u6/shapes.py shp`) to the screen's
+  layout, pixels and mask apart; a shape at an odd x is shifted half a
+  byte as it is drawn. A library's fifth plane, which some shapes have,
+  is stepped over, as the ST does.
+- *Text* (`text.c`): `TXT_putch`, the line breaking and the four ways a
+  line sits, as in the ending but on any rectangle of a page; the line
+  being typed, with its blinking "_", counts looks at the keyboard and
+  not time, so it can be tested.
+- *Keys* go through the ST's own ring of 100; the mouse pointer is the
+  system's cursor, as in the game.
+
+It takes about a megabyte beside itself (the pages, a scene's shapes,
+the overlay), and its scenes have been run on a machine of 2 MB
+(`intro_test.py --ram 2M`).
+
+It is checked as the ending is. Every wait and every frame of the ST
+program asks `KBD_hasKey`, so a script says "at the n-th asking since
+the last step, take a picture and put this key in the buffer" (or move
+the mouse), and both programs are given it, with the same seed for
+their random numbers (`tools/oracle/st_intro.py`, breakpoints in
+Hatari; `sg_script`; `tools/oracle/intro_test.py "1:esc 30:c 25:B ..."`).
+The ST's pointer is kept off its pictures. After its last step a script
+lets the program run on to its end, so that what it wrote can be
+compared: `make test-intro` has seven scripts, 162 pictures, all equal,
+and the `OBJLIST` with a new character in it, the same 7,539 bytes. (The
+gypsy's flask shimmers by a shift register of the program's own, 123456789
+to begin with; the port's must be stepped exactly as often, and is.)
+
+The ST's colours are a frame behind its program after a fade: the last
+step of `PAL_fadeInTo` is worked out in the vertical blank and reaches
+the screen in the next one, while the program is already going round
+its key loop. A picture taken in that frame has the step before, every
+channel one lower. (And red comes out one higher wherever green is odd:
+`PAL_fromSTeNibbles` shifts green's low bit into red's. A plain ST,
+with three bits a channel, cannot show it; the port has the table's
+colours.) So the script for the introduction's dark screens, which come
+up by fades, takes its pictures 450 askings after each: on the ST a
+frame and more.
+
+Three things in the scenes had to be found. The ST's rectangle copy
+(`GR_blitRect`) works in words of 16 pixels and, when the source starts
+further into its word than the destination and so spans a word more,
+writes a whole word more: 16 pixels past the rectangle's right edge. The
+television's snow does it when it is half off the screen's left edge,
+one frame of the scroll in the first scene, and `sg_copy_rect` does it
+too. The clock on that scene's wall shows the time of day (here from
+ReadTimeHex); a test has no clock on either machine. And the picture of
+the room round the window (`INTRO_2A.NEW`) is not a screen like the
+other two whole-screen files but four bitplanes one after another, laid
+over the storm wherever its pixel is not 0 (`shapes.py overlay`,
+`sg_overlay`).
+
+Two things are the IIGS's own. The ST's disks come with a saved game
+that already has an Avatar, and `U.PRG` will not make another: after
+all seven questions it says "A game is already in progress. Please run
+the install program to create a new game." Here Create a Character asks
+first, "Begin a new one in its place?", and on yes puts the game's first
+saved game (`DATA/NEWGAME`: the ST disk's own, with its Avatar taken
+out when the volume is built) in place of the one in progress before
+the new Avatar is stored. And the ST's menu looks for arrow keys in a
+form its keyboard never sends; here they move the choice, as was meant
+(nothing shows which line is chosen, there or here). Both are tried on
+the IIGS alone, the first by its result (the same saved game the ST
+left from a fresh one), and `tests/game/intro_chain.py` goes from the
+introduction into the game by the real keyboard.
+
+One thing found on the way is not the introduction's: **a file that
+begins with 512 zero bytes must not be put on the volume with cadius.**
+Cadius leaves all-zero blocks out of a file (a sparse file), the first
+one too, which ProDOS itself never does; GS/OS then reads every left-out
+block of that file as the volume's block 0 (the boot block), whatever
+the size of the read. With the first block there, the other left-out
+blocks read as zeros, as they should. The first opening picture is
+black at the top and came out as noise. Such files are given a header
+(`shapes.py pic`), and `tools/cadius_strict.sh` and `tools/run_game.py`
+refuse to add one. None of the game's files is one.
+
 ## Speed
 
 fcc's code is slow (`docs/TOOLCHAIN.md`), and the game's logic is all of
@@ -473,8 +576,8 @@ difference in frames.) What is left is spread thin: the combat AI
 ## What is missing
 
 - Sound, by plan.
-- Character creation and the introduction: another program on the ST
-  (`U.PRG`), deferred by the plan. `src/cine` is what it would stand on.
+- Transfer a Character (from an Ultima V disk) in the introduction's
+  menu: not planned.
 - Untried: most of the quest, most of what is for sale (random talks
   about buying with 28 merchants agree; one of them sold something),
   skiffs, much of the world (random conversations with 47 of its people

@@ -17,7 +17,7 @@ the player typed, and stays. Messages 998 and 999 ask for disks and are
 left out.
 
 The tables are copied as they are: the palettes, and what the gypsy's
-scene is laid out by.
+scene is laid out and her questions chosen by.
 
 Checked against the program's SHA-256 first: the offsets below are that
 file's.
@@ -41,12 +41,42 @@ FIELDS = {18512: "pic_x", 18514: "pic_y", 18516: "shape", 18526: "right", 18532:
 ORDER = ("pic_x", "pic_y", "shape", "right", "bottom", "left", "top")
 ALIGN = -2                              # (a6): how the lines sit, 3 unless a message says
 NAME = 18220                            # (a4): the name typed, the one %s
-# name, text offset, how many words, how many to a line
+# The gypsy's tables, as U.PRG's symbols name them (../ultimavi-decomp
+# symbols/U.csv): name here, text offset, how many words, how many to a
+# line. A virtue is 0 to 7; a vial is a virtue's.
 TABLES = (
-    ("intro_palette", 0x178C6, 13 * 16, 16),
-    ("gypsy_question_a", 0x17128, 17, 17),      # (bytes, below)
-    ("gypsy_question_b", 0x17160, 8, 8),
+    ("gypsy_vial_offset_x", 0x17158, 8, 8),         # VialOffsetX
+    ("gypsy_origin_y", 0x17168, 1, 1),              # GypsyOriginX (it is added to y)
+    ("gypsy_virtue_colour", 0x1716A, 8, 8),         # VirtueColour
+    ("gypsy_question_for_pair", 0x1717A, 64, 8),    # QuestionForPair[8][8]
+    ("gypsy_virtue_a", 0x171FA, 28, 14),            # the virtue of answer A, questions 105 to 132
+    ("gypsy_virtue_b", 0x17232, 28, 14),            # and of answer B
+    ("gypsy_str_bonus", 0x1726A, 8, 8),             # VirtueStrBonus
+    ("gypsy_dex_bonus", 0x1727A, 8, 8),
+    ("gypsy_int_bonus", 0x1728A, 8, 8),
+    ("gypsy_shape_base", 0x1729A, 3, 3),            # GypsyShapeBase1, 2, 3
+    ("gypsy_pour_shape", 0x172A0, 96, 8),           # PourShapeTab[4][3][8]
+    ("gypsy_pour_x", 0x17360, 96, 8),               # PourXTab[4][3][8]
+    ("gypsy_pour_offset", 0x17420, 12, 3),          # PourOffsetTab[4][3]
+    ("gypsy_level_offset", 0x17438, 8, 8),          # VialLevelOffset
+    ("gypsy_vial_x", 0x17448, 8, 8),                # VialX
+    ("gypsy_anim_x", 0x17458, 48, 8),               # VialAnimX[6][8]
+    ("gypsy_anim_y", 0x174B8, 32, 8),               # VialAnimY[4][8]
+    ("gypsy_anim_shape", 0x174F8, 56, 8),           # VialAnimShape[7][8]
+    ("gypsy_shape_a", 0x17568, 8, 8),               # VialShapeA
+    ("gypsy_shape_b", 0x17578, 8, 8),
+    ("gypsy_shape_c", 0x17588, 8, 8),
+    ("gypsy_level_shape_a", 0x17598, 24, 8),        # VialLevelShapeA[3][8]
+    ("gypsy_level_shape_b", 0x175C8, 24, 8),        # VialLevelShapeB[3][8]
+    ("gypsy_used_shape", 0x175F8, 4, 4),            # VialUsedShape
+    # the first scene's animations (AnimScriptStep, text+0x1260)
+    ("anim_clock_hour", 0x16D34, 24, 12),           # the hour a clock of twelve shows, by the hour of the day
+    ("anim_random_frame", 0x16E28, 9, 9),           # AnimRandomFrames
+    ("anim_frame_x", 0x16E3A, 56, 8),               # AnimFrameX
+    ("anim_frame_y", 0x16EAA, 56, 8),               # AnimFrameY
 )
+# and its seven scripts, $50 bytes each (AnimScripts)
+ANIM_SCRIPTS, ANIM_SCRIPT_BYTES = 0x16F1A, 7 * 0x50
 
 
 def messages(t):
@@ -160,7 +190,20 @@ def main():
             "#define INTRO_PALETTES 13", "static const unsigned short intro_palette[INTRO_PALETTES * 16] = {"]
     for i in range(0, len(palettes), 16):
         out.append("    " + ", ".join(f"0x{c:03X}" for c in palettes[i:i + 16]) + ",")
-    out += ["};", ""]
+    out.append("};")
+    out.append("/* the gypsy's tables (tools/u6/introtext.py says which of U.PRG's each is) */")
+    for name, at, count, per in TABLES:
+        v = struct.unpack_from(f">{count}h", t, at)
+        out.append(f"static const short {name}[{count}] = {{")
+        for i in range(0, count, per):
+            out.append("    " + ", ".join(str(x) for x in v[i:i + per]) + ",")
+        out.append("};")
+    scripts = t[ANIM_SCRIPTS:ANIM_SCRIPTS + ANIM_SCRIPT_BYTES]
+    out.append(f"static const unsigned char anim_script[{ANIM_SCRIPT_BYTES}] = {{")
+    for i in range(0, ANIM_SCRIPT_BYTES, 16):
+        out.append("    " + ", ".join(f"0x{x:02X}" for x in scripts[i:i + 16]) + ",")
+    out.append("};")
+    out.append("")
     open(sys.argv[2], "w").write("\n".join(out))
     print(f"introtext: {sys.argv[2]}: {len(msgs)} messages")
 

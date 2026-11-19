@@ -136,6 +136,10 @@ def key_events(at, keys, trigger):
 
 
 def cadius(*args, cwd=None):
+    if args[0] == "ADDFILE" and os.path.getsize(args[3]) >= 512 \
+            and not any(open(args[3], "rb").read(512)):
+        # (tools/cadius_strict.sh says why)
+        sys.exit(f"run_game: {args[3]} starts with 512 zero bytes: GS/OS would misread its empty blocks")
     r = subprocess.run(["cadius", *args, "--quiet"], capture_output=True, text=True, cwd=cwd)
     if r.returncode or "Error :" in r.stdout:
         sys.exit(f"run_game: cadius {' '.join(args[:1])} failed:\n" + (r.stdout + r.stderr)[-1500:])

@@ -68,10 +68,18 @@ void sg_touched(u8 *base, s16 left, s16 top, s16 right, s16 bottom)
         to_screen(base, left, top, right, bottom);
 }
 
+static const u16 *palette_next;
+
+void sg_palette_next(const u16 *c) { palette_next = c; }
+
 u8 *sg_flip(void)
 {
     showing = drawn;
     drawn ^= 1;
+    if (palette_next) {                 /* (GR_showPage: the palette first) */
+        sg_palette(palette_next);
+        palette_next = 0;
+    }
     to_screen(page[showing], 0, 0, WIDTH - 1, GR_LINES - 1);
     sg_wait_frame();                    /* (GR_showPage waits for the frame) */
     return page[drawn];
@@ -119,12 +127,35 @@ static void set_pixel(u8 *row, u16 x, u8 c)
     *p = (x & 1) ? (u8)((*p & 0xF0) | c) : (u8)((*p & 0x0F) | (c << 4));
 }
 
+/* The width GR_blitRect really copies (U.PRG text+0xe176). It works in
+ * words of 16 pixels, shifting between source and destination, and does
+ * as many words as the wider of the two spans: when the source starts
+ * further into its word than the destination does and so spans a word
+ * more, a whole word more is written, 16 pixels past the rectangle's
+ * right edge. (The television's snow does it, half off the screen's left
+ * edge, in the first scene.) Kept inside the page here. */
+static u16 copied_width(s16 sx, s16 dx, u16 w)
+{
+    u16 s = (u16)sx & 15, d = (u16)dx & 15;
+
+    if (w && s > d && ((s + w - 1) >> 4) > ((d + w - 1) >> 4))
+        w += 16;
+    if (sx >= 0 && (u16)sx + w > WIDTH)
+        w = WIDTH - (u16)sx;
+    if (dx >= 0 && (u16)dx + w > WIDTH)
+        w = WIDTH - (u16)dx;
+    return w;
+}
+
 void sg_copy_rect(u8 *src, s16 sx, s16 sy, u16 w, u16 h, u8 *dst, s16 dx, s16 dy)
 {
     u8 *s, *d;
     u16 y, x;
 
-    if (w == 0 || h == 0 || sx < 0 || sy < 0 || dx < 0 || dy < 0
+    if (sx < 0 || dx < 0 || (u16)sx >= WIDTH || (u16)dx >= WIDTH)
+        return;
+    w = copied_width(sx, dx, w);
+    if (w == 0 || h == 0 || sy < 0 || dy < 0
         || (u16)sx + w > WIDTH || (u16)dx + w > WIDTH || (u16)sy + h > GR_LINES || (u16)dy + h > GR_LINES)
         return;
     s = src + (u16)sy * GR_LINE_BYTES;
@@ -162,12 +193,15 @@ void sg_copy(const struct surf *from, const struct surf *to)
     if (w2 < w) w = w2;
     if (h2 < h) h = h2;
     sg_copy_rect(from->base, from->left, from->top, w, h, to->base, to->left, to->top);
+    if (from->left >= 0 && to->left >= 0)
+        w = copied_width(from->left, to->left, w);
     sg_touched(to->base, to->left, to->top, to->left + (s16)w - 1, to->top + (s16)h - 1);
 }
 
 u16 sg_picture(u8 *base, const char *name)
 {
     char path[32];
+    u8 head[8];
     u32 n = 0;
     int fd;
 
@@ -176,10 +210,46 @@ u16 sg_picture(u8 *base, const char *name)
     fd = pf_open(path, PF_READ);
     if (fd < 0)
         return 0;
-    n = pf_read(fd, base, (u32)GR_PAGE_BYTES);
+    /* (eight bytes that say what it is: tools/u6/shapes.py pic) */
+    if (pf_read(fd, head, 8UL) == 8 && head[0] == 'U' && head[1] == '6')
+        n = pf_read(fd, base, (u32)GR_PAGE_BYTES);
     pf_close(fd);
     sg_touched(base, 0, 0, WIDTH - 1, GR_LINES - 1);
     return n == (u32)GR_PAGE_BYTES;
+}
+
+/* The overlay: its pixels, then its mask, 32,000 bytes each. */
+static u8 *overlay;
+
+u16 sg_overlay_load(const char *name)
+{
+    char path[32];
+    u8 head[8];
+    u32 n = 0;
+    int fd;
+
+    if (!overlay)
+        overlay = (u8 *)far_alloc(2UL * GR_PAGE_BYTES);
+    if (!overlay || pf_data_path(name, path, sizeof path) != 0)
+        return 0;
+    fd = pf_open(path, PF_READ);
+    if (fd < 0)
+        return 0;
+    if (pf_read(fd, head, 8UL) == 8 && head[0] == 'U' && head[1] == '6')
+        n = pf_read(fd, overlay, 2UL * GR_PAGE_BYTES);
+    pf_close(fd);
+    return n == 2UL * GR_PAGE_BYTES;
+}
+
+void sg_overlay(u16 x)
+{
+    u16 off = (x >> 3) << 2;            /* bytes of the picture left out at its left */
+
+    if (!overlay || off >= GR_LINE_BYTES)
+        return;
+    cine_span(page[drawn], overlay + off, overlay + GR_PAGE_BYTES + off, GR_LINE_BYTES - off, GR_LINES,
+              GR_LINE_BYTES);
+    sg_touched(page[drawn], 0, 0, (s16)(WIDTH - 1 - 2 * off), GR_LINES - 1);
 }
 
 /* ---- colours ---- */
@@ -262,8 +332,8 @@ struct shape {                          /* the file's table, 16 bytes a shape; a
  * kept for the next library in the slot. */
 #define BLOCKS 6
 #define BLOCK_BYTES 0x10000UL
-static struct shape shapes0[200], shapes1[16], shapes2[8];
-static const u16 slot_room[SG_SLOTS] = { 200, 16, 8 };
+static struct shape shapes0[200], shapes1[24], shapes2[8];
+static const u16 slot_room[SG_SLOTS] = { 200, 24, 8 };
 
 /* (not an array of the three: fcc loses the struct's size on the way from
  * an array of pointers to pointer arithmetic) */
@@ -295,8 +365,10 @@ u16 sg_load(u16 slot, const char *name)
         return 0;
     sh = shapes_of(slot);
     if (pf_read(fd, &count, 2UL) != 2 || count > slot_room[slot]
-        || pf_read(fd, sh, (u32)count * 16) != (u32)count * 16)
+        || pf_read(fd, sh, (u32)count * 16) != (u32)count * 16) {
+        dbg_log("%s: its %u shapes cannot be read into slot %u", name, count, slot);
         count = 0;
+    }
     for (i = 0; i < count; i++) {
         file_at = (u32)sh[i].at;        /* (the file has the place in itself there) */
         size = (u32)sh[i].rb * sh[i].height;
@@ -517,6 +589,8 @@ static void pump(void)
     raw_buttons = buttons_of(ev.modifiers);
 }
 
+u16 sg_scripted(void) { return script_n != 0; }
+
 void sg_script(const u16 *steps, u16 n)
 {
     script = steps;
@@ -550,7 +624,8 @@ u16 sg_has_key(void)
     const u16 *step;
 
     if (script_n) {
-        if (++script_count >= script[5 * script_i]) {
+        script_count++;
+        if (script_i < script_n && script_count >= script[5 * script_i]) {
             step = script + 5 * script_i;
             keep_picture(script_i);
             if (step[1] == 1) {
@@ -561,9 +636,13 @@ u16 sg_has_key(void)
                 raw_buttons = step[4];
             }
             script_count = 0;
-            if (++script_i >= script_n)
-                sg_script_over();
+            script_i++;
         }
+        /* After the last step the program goes on by itself: to its end
+         * (the caller says so with sg_script_over), or until it has asked
+         * SG_IDLE times more and is plainly waiting. */
+        if (script_i >= script_n && script_count >= SG_IDLE)
+            sg_script_over();
     } else {
         pump();
     }

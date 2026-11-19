@@ -12,10 +12,13 @@ files U.PRG loads): LZW-packed, then a table of 32-bit offsets and shapes.
                                             (END.PRG; 16 words, 4 bits a channel)
     shapes.py shp DATA NAME OUT             the library as the introduction reads
                                             it (src/cine/shapes.c)
+    shapes.py overlay DATA NAME OUT         a whole-screen picture that is laid
+                                            over others (INTRO_2A.NEW), with its mask
     shapes.py pic DATA NAME OUT             a whole-screen picture (INTRO_1A.NEW:
                                             LZW-packed, 32,000 bytes as the ST's
                                             screen has them) as the IIGS's screen
-                                            has it
+                                            has it, after eight bytes that say
+                                            what the file is
 
 A shape (GR_drawShape, END.PRG text+0x6124, the same code in U.PRG): five
 big-endian words, x origin, width - 1, y origin, height - 1, and which
@@ -179,7 +182,34 @@ def pic_file(planar):
             hi = sum((p[b] >> (15 - 2 * k) & 1) << b for b in range(4))
             lo = sum((p[b] >> (14 - 2 * k) & 1) << b for b in range(4))
             out[g * 8 + k] = hi << 4 | lo
-    return bytes(out)
+    # Eight bytes first, so that the file never starts with 512 zeros:
+    # cadius leaves an all-zero block out of a file (a "sparse" file), and
+    # GS/OS reads every such block of a file as the volume's block 0 when
+    # the file's first block is one of them (ProDOS itself never makes
+    # such a file; tools/cadius_strict.sh refuses to).
+    return PIC_HEAD + bytes(out)
+
+
+PIC_HEAD = b"U6PICT\x00\x01"
+
+
+def overlay_file(planes):
+    """INTRO_2A.NEW: a whole screen as four bitplanes one after another
+    (8,000 bytes each; U.PRG FX_buildMask and FX_maskedCopy, text+0x10f34
+    and 0x10ecc, lay it over the page wherever its pixel is not 0): the
+    eight bytes, the 32,000 bytes of the IIGS's screen, and as many of
+    mask ($F in a half where the pixel is not 0)."""
+    if len(planes) != 32000:
+        sys.exit("shapes: not a whole-screen overlay")
+    pix, mask = bytearray(32000), bytearray(32000)
+    for i in range(8000):
+        b = [planes[i + 8000 * p] for p in range(4)]
+        for k in range(4):
+            hi = sum((b[p] >> (7 - 2 * k) & 1) << p for p in range(4))
+            lo = sum((b[p] >> (6 - 2 * k) & 1) << p for p in range(4))
+            pix[i * 4 + k] = hi << 4 | lo
+            mask[i * 4 + k] = (0xF0 if hi else 0) | (0x0F if lo else 0)
+    return PIC_HEAD + bytes(pix) + bytes(mask)
 
 
 def palette(prg, at=END_PALETTES, n=0):
@@ -207,6 +237,10 @@ def main():
         print(f"shapes: {a[3]}, {len(out)} bytes")
     elif len(a) == 4 and a[0] == "pic":
         out = pic_file(u6st.lzw(u6st.read(a[1], a[2])))
+        open(a[3], "wb").write(out)
+        print(f"shapes: {a[3]}, {len(out)} bytes")
+    elif len(a) == 4 and a[0] == "overlay":
+        out = overlay_file(u6st.lzw(u6st.read(a[1], a[2])))
         open(a[3], "wb").write(out)
         print(f"shapes: {a[3]}, {len(out)} bytes")
     elif len(a) == 5 and a[0] == "png":

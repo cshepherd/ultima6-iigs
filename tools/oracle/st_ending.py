@@ -59,10 +59,12 @@ def launcher(work, days, months, years):
     return bytes(b)
 
 
-def hatari(hd, script, vbls):
+def hatari(hd, script, vbls, protect=True):
+    """(protect: the folder that is the ST's hard disk cannot be written to.)"""
     cmd = ["hatari", "--tos", os.environ.get("TOS_IMAGE") or st_frame.tos_image(), "--machine", "st",
            "--memsize", "2", "--monitor", "rgb", "--sound", "off", "--fast-forward", "yes",
-           "--fast-boot", "yes", "--log-level", "error", "--harddrive", hd, "--protect-hd", "on",
+           "--fast-boot", "yes", "--log-level", "error", "--harddrive", hd,
+           "--protect-hd", "on" if protect else "off",
            "--parse", script, "--run-vbls", str(vbls), os.path.join(hd, "RUN.PRG")]
     env = dict(os.environ, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy")
     return subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL, env=env)

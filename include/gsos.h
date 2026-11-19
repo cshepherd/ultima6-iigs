@@ -9,6 +9,7 @@ extern unsigned long gs_sig;
 /* Name the program GS/OS is to start when this one quits: one that lies
  * beside the DATA folder (src/platform/gsos/gsfile.c). 0 if it could. */
 unsigned short gs_quit_into(const char *name);
+unsigned short gs_beside(const char *name);     /* 1 if there is such a file there */
 extern unsigned short gs_user_id;       /* the Loader's user ID for us */
 extern unsigned short gs_dp;            /* our direct page (bank $00) */
 extern unsigned short gs_exit_code;     /* main()'s result */
