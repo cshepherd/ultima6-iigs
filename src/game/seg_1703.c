@@ -7,6 +7,8 @@
 	talkdr:conversation engine module
 */
 #include "u6.h"
+#include "bgspeech.h"/*IIGS: the FM Towns' voices*/
+extern unsigned ConvScript;/*IIGS: seg_2FC1.c*/
 
 #define OP_SUP            0x81
 #define OP_SUPE           0x82
@@ -735,8 +737,11 @@ static unsigned long C_1703_1494(int bp06) {
 			bp_16 = PARSE_U8;
 			if(bp_16 == OP_ADDRESS) {/*constant string[address]*/
 				D_E7A7 = C_1703_1494(1);
-				while(bp_16 = PARSE_U8)
+				while(bp_16 = PARSE_U8) {
 					CON_putch(bp_16);
+					if(SoundFlag)
+						speech_printed(Talk_PC);/*IIGS*/
+				}
 				Talk_PC = D_E7A7;
 			} else if(bp_16 != OP__D5) {/*VarStr*/
 				di = PARSE_U8;
@@ -960,6 +965,8 @@ static /*C_1703_1C45*/parse_statement(int objNum) {
 		if(opcode < 0x80) {
 			if(opcode >= ' ' || opcode == '\n') {
 				CON_putch(opcode);
+				if(SoundFlag)
+					speech_printed(Talk_PC);/*IIGS*/
 			} else {
 				CON_printf(/*09ED*/"\nTry to print out a control char\n");
 				break;
@@ -1083,6 +1090,8 @@ static C_1703_1D01(int objNum) {
 		return;
 	}
 	C_1703_028B();/*compute #N*/
+	if(SoundFlag)
+		speech_begin(ConvScript);/*IIGS*/
 	Talk_PC = 0;
 	/*skip OP__FF ncpnum*/
 	si = 2;
@@ -1199,6 +1208,7 @@ static C_1703_1D01(int objNum) {
 	}
 	mustLeave = 0;
 	IsInConversation = 0;
+	speech_end();/*IIGS*/
 	if(PartySize == D_04B3) {
 		D_04B3 = 0;
 		D_07CC = 0;

@@ -77,6 +77,66 @@ nc_back         REP     #$30
                 PLB
                 RTL
 
+; void ntp_stream(unsigned long player, unsigned long block)
+; The player's NTPstreamsound (its entry 24): the sound `block` describes
+; (src/platform/iigs/bgspeech.c) streamed through the sound chip beside the
+; tune, on oscillators of its own. X and Y: the block's address.
+                FGX2_EXPORT ntp_stream
+ntp_stream      PHB
+                PHD                             ; player 7,S 9,S; block 11,S 13,S
+                PHK
+                PER     nt_back-1               ; (player 10,S 12,S)
+                SEP     #$20
+                MX      %10
+                LDA     12,S
+                PHA
+                REP     #$20
+                MX      %00
+                LDA     11,S
+                CLC
+                ADC     #24-1
+                PHA                             ; (block 17,S 19,S)
+                LDA     17,S
+                TAX
+                LDA     19,S
+                TAY
+                RTL
+nt_back         REP     #$30
+                PLD
+                PLB
+                RTL
+
+; void doc_halt(unsigned short first, unsigned short count)
+; Oscillators first .. first+count-1 halted, with interrupts shut out
+; (a line of speech stopped before its buffer is filled again).
+                FGX2_EXPORT doc_halt
+doc_halt        PHP
+                SEI
+                LDA     5,S                     ; first
+                TAX
+                LDA     7,S                     ; count
+                TAY
+                SEP     #$30
+                MX      %11
+                LDAL    MU_IRQ_VOLUME
+                AND     #$0F
+                STAL    MU_SOUND_CTL
+:dh_next        CPY     #0
+                BEQ     :dh_done
+                JSR     mu_ready
+                TXA
+                ORA     #$A0
+                STAL    MU_SOUND_ADDR
+                LDA     #$01
+                STAL    MU_SOUND_DATA
+                INX
+                DEY
+                BRA     :dh_next
+:dh_done        REP     #$30
+                MX      %00
+                PLP
+                RTL
+
 ; void ntp_stop(unsigned long player)
 ;
 ; The player's own stop (its entry 6) halts its oscillators, gives the

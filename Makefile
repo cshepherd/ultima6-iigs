@@ -47,7 +47,7 @@ VOL       := ULTIMA6
 # (a volume half filled, say).
 .DELETE_ON_ERROR:
 
-.PHONY: music test-music all test test-host test-gsos test-game test-oracle test-data test-state test-play test-ending test-intro test-st shot run function-map release test-release release-shot clean
+.PHONY: speech speech-volume speech-test-volume test-speech music test-music all test test-host test-gsos test-game test-oracle test-data test-state test-play test-ending test-intro test-st shot run function-map release test-release release-shot clean
 all: $(B)/Ultima6 $(B)/ultima6.po $(B)/sys.po
 
 # ---- the original game files ------------------------------------------------
@@ -139,7 +139,7 @@ $(B)/gen/pointer_tab.h: tools/u6/pointer.py
 # src/game is the game itself, from the MS-DOS source (tools/u6/import_pc.py);
 # src/engine and src/platform are what it stands on here.
 GAME_C    := $(wildcard src/game/*.c) $(wildcard src/engine/*.c) src/platform/iigs/video.c \
-             src/platform/iigs/dbglog.c $(MUSIC_C) $(PLATFORM_C)
+             src/platform/iigs/dbglog.c $(MUSIC_C) src/platform/iigs/bgspeech.c $(PLATFORM_C)
 GAME_ASM  := asm/gs_glue.s $(MUSIC_ASM) $(if $(filter c,$(GR)),,asm/gr_blit.s asm/objlist.s)
 GAME_DEFS := $(if $(filter c,$(GR)),-DGR_C -DOBJ_C)
 GAME_INC  := -Isrc/game -Isrc/engine -Isrc/platform/iigs -Iinclude
@@ -193,10 +193,17 @@ SONGS     := U6-THEME:ULTIMA U6-BOOT:BOOTUP U6-INTRO:INTRO U6-CREAT:CREATE U6-FO
              U6-GARG:GARGOYLE U6-END:END
 GSMUSIC   := $(if $(wildcard $(MUSIC_SRC)/U6-THEME.MID),$(B)/gsmusic/NTPPLAYER\#060000)
 
-$(B)/gsmusic/NTPPLAYER\#060000: $(foreach p,$(SONGS),$(B)/music/$(firstword $(subst :, ,$(p))).ntp) $(B)/music/ntpplayer
+$(B)/gsmusic/NTPPLAYER\#060000: $(foreach p,$(SONGS),$(B)/music/$(firstword $(subst :, ,$(p))).ntp) \
+                                $(B)/music/SILENCE.ntp $(B)/music/ntpplayer
 	@mkdir -p $(B)/gsmusic
-	@for p in $(SONGS); do cp $(B)/music/$${p%%:*}.ntp "$(B)/gsmusic/$${p##*:}.NTP#060000" || exit 1; done
+	@for p in $(SONGS) SILENCE:SILENCE; do cp $(B)/music/$${p%%:*}.ntp "$(B)/gsmusic/$${p##*:}.NTP#060000" || exit 1; done
 	cp $(B)/music/ntpplayer "$@"
+
+# A tune of nothing, which the player plays while the speech needs it and
+# the game wants no music (tools/music/silence.py).
+$(B)/music/SILENCE.mod: tools/music/silence.py
+	@mkdir -p $(@D)
+	$(PY) tools/music/silence.py $@
 
 # The volume as it would be installed: the programs beside their DATA folder.
 $(B)/ultima6.po: $(B)/Ultima6 $(B)/Ending $(B)/Intro $(B)/data/manifest.txt $(GSDATA) $(GSMUSIC) tools/make_volume.sh
@@ -473,6 +480,62 @@ shot: $(B)/sys.po $(B)/ultima6.po
 run: $(B)/sys.po $(B)/ultima6.po
 	BUILD=$(B) tools/mame/run-mame.sh
 
+# ---- speech (the FM Towns edition's) ----------------------------------------
+
+# Nothing of this is in the game yet: these are the host tools' findings
+# (tools/speech/u6speech.py; docs/fmtowns-audit.md). FMTOWNS_SRC is the
+# folder with the FM Towns disc in it, its .cue and .bin (git-ignored, like
+# everything taken from it; a folder because the disc's name has spaces).
+# build/speech: the list of every line of speech, both editions'
+# conversations, and where each spoken line goes in the ST's scripts
+# (speech-matches.json, unmatched.csv).
+FMTOWNS_SRC ?= fmtowns
+SPEECH_TOOLS := tools/speech/u6speech.py tools/speech/u6conv.py tools/speech/iso.py tools/u6/u6st.py
+
+$(B)/speech/speech-samples.json: $(SPEECH_TOOLS)
+	@test -d "$(FMTOWNS_SRC)" || { echo "no FM Towns disc: FMTOWNS_SRC (its folder)"; exit 1; }
+	@mkdir -p $(@D)
+	$(PY) tools/speech/u6speech.py extract-audio "$(FMTOWNS_SRC)" --out $(@D) --list-only
+
+$(B)/speech/towns-dialogue.json: $(SPEECH_TOOLS)
+	@test -d "$(FMTOWNS_SRC)" || { echo "no FM Towns disc: FMTOWNS_SRC (its folder)"; exit 1; }
+	@mkdir -p $(@D)
+	$(PY) tools/speech/u6speech.py dump-dialogue "$(FMTOWNS_SRC)" --edition towns --out $@
+
+$(B)/speech/st-dialogue.json: $(SPEECH_TOOLS)
+	@mkdir -p $(@D)
+	$(PY) tools/speech/u6speech.py dump-dialogue $(GAME_DATA) --edition st --out $@
+
+$(B)/speech/speech-matches.json: $(B)/speech/towns-dialogue.json $(B)/speech/st-dialogue.json \
+                                 $(B)/speech/speech-samples.json
+	$(PY) tools/speech/u6speech.py match $(B)/speech/towns-dialogue.json $(B)/speech/st-dialogue.json \
+	    --out $@ --unmatched $(B)/speech/unmatched.csv --samples $(B)/speech/speech-samples.json
+
+speech: $(B)/speech/speech-matches.json
+
+# The speech's volume, U6SPEECH: an HFS volume (GS/OS reads it through its
+# HFS FST) with a file of each speaking script's lines at 11,001 Hz
+# (tools/speech/u6speech.py pack, tools/speech/hfs.py), for a disk of its
+# own beside the game's. The game finds it by name; without it, it is
+# silent as before. The test's is the same for six characters only.
+SPEECH_PACK := tools/speech/hfs.py $(SPEECH_TOOLS)
+SPEECH_TEST_NPCS := 5 19 32 54 92 105
+
+$(B)/speech/U6SPEECH.hdv: $(B)/speech/speech-matches.json $(SPEECH_PACK)
+	$(PY) tools/speech/u6speech.py pack "$(FMTOWNS_SRC)" $< --out $@
+
+$(B)/speech/U6SPEECH-TEST.hdv: $(B)/speech/speech-matches.json $(SPEECH_PACK)
+	$(PY) tools/speech/u6speech.py pack "$(FMTOWNS_SRC)" $< --out $@ $(SPEECH_TEST_NPCS:%=--npc %)
+
+speech-volume: $(B)/speech/U6SPEECH.hdv
+speech-test-volume: $(B)/speech/U6SPEECH-TEST.hdv
+
+# Two conversations in the game on the emulated IIGS, heard (tests/speech/
+# game_speech.py): Lord British's greeting must be what the machine plays,
+# and talk32's lines one after another, none over another.
+test-speech: $(B)/speech/U6SPEECH-TEST.hdv $(B)/gsos/slot5.rtc $(B)/sys.po $(B)/ultima6.po
+	$(PY) tests/speech/game_speech.py --build $(B)
+
 # ---- GS/OS probe ------------------------------------------------------------
 
 # Built twice: plain OMF (p) and with ~ExpressLoad (x). Each replaces the
@@ -488,6 +551,21 @@ $(B)/gsos/gsprobe-p.omf $(B)/gsos/gsprobe-x.omf: $(B)/gsos/gsprobe-%.omf: $(GS_P
 
 $(B)/gsos/gsprobe-%.po: $(B)/gsos/gsprobe-%.omf tools/gsos_image.sh
 	tools/gsos_image.sh $(GSOS_DISK) $< $@
+
+# The battery RAM the speech's test boots with: slot 5 set to "Your Card",
+# by the IIGS's own Toolbox (tests/gsos/bram_main.c), for a second disk card
+# there with the speech's volume (tools/mame/mamerun.py image3).
+BRAM_SRC := tests/gsos/bram_main.c $(PLATFORM_C) asm/gs_glue.s
+
+$(B)/gsos/bram.omf: $(BRAM_SRC) $(HEADERS) $(FCC_RT)
+	@mkdir -p $(@D)
+	$(FCC_BUILD) -o $@ --map $(B)/gsos/bram.map --work $(B)/gsos/bram-work -Iinclude -I$(B)/gen $(BRAM_SRC)
+
+$(B)/gsos/bram.po: $(B)/gsos/bram.omf tools/gsos_image.sh
+	tools/gsos_image.sh $(GSOS_DISK) $< $@
+
+$(B)/gsos/slot5.rtc: $(B)/gsos/bram.po tools/mame/bram.py
+	$(PY) tools/mame/bram.py $(B)/gsos/bram.po $(B)/gsos/bram.map $@
 
 $(B)/gsos/data.po: $(B)/data/manifest.txt tools/make_volume.sh
 	@mkdir -p $(@D)
@@ -505,6 +583,7 @@ test-host: $(B)/data/manifest.txt
 	$(PY) tools/u6/tiles.py crc $(B)/data | cmp - tests/fixtures/tiles.crc
 	$(PY) tests/host/test_tiles.py $(B)/data
 	$(PY) tools/check_game_source.py
+	$(PY) tests/speech/test_speech_tools.py
 
 test: test-host test-gsos test-game
 

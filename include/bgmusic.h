@@ -27,6 +27,16 @@ unsigned short music_play_file(const char *name, unsigned short once);
 void music_stop(void);
 void music_shutdown(void);              /* stop, and give the player's memory back */
 
+/* For the speech (bgspeech.c), which the player streams beside its tune
+ * and so needs it running: with music_keep_running set, silence (song 0)
+ * is a silent tune, DATA/SILENCE.NTP, not the player stopped. A change of
+ * tune waits until music_hold_until (a tick count, mt_get_tick's): the
+ * line being spoken is not cut off. */
+extern unsigned short music_keep_running;
+extern unsigned long music_hold_until;
+extern unsigned long music_player;      /* where the player is */
+#define MUSIC_SILENCE 14                /* music_song while the silent tune plays */
+
 #define MUSIC_NONE    0                 /* no player */
 #define MUSIC_READY   1
 #define MUSIC_PLAYING 2

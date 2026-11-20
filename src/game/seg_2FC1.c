@@ -752,6 +752,7 @@ C_2FC1_1C19(int objNum, int x, int y) {
 }
 
 char D_2C14[] = "converse.a";
+unsigned ConvScript;/*IIGS: the script loaded for a conversation (the FM Towns' speech is by script)*/
 
 /*C_2FC1_1D40*/LoadConversation(int di/*bp0a*/, void far *bp06) {
 	int si;
@@ -785,6 +786,8 @@ char D_2C14[] = "converse.a";
 		D_2C14[9] = 'a';
 		bp_02 = di;
 	}
+	if(bp06 == TalkBuf)
+		ConvScript = (D_2C14[9] == 'b' ? 0x63 : 0) + bp_02;/*IIGS*/
 	si = OSI_open(D_2C14);
 	if(si >= 0) {
 		/*read the NPC's data offset*/

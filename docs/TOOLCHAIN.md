@@ -152,6 +152,14 @@ Constraints carried over:
 
 - System 6.0.1 does not start in MAME on the Apple II SCSI Card; use the
   CFFA 2.0 (`-sl7 cffa2`), drive 1 the System volume, drive 2 the game's.
+- A third disk (the speech's volume) goes on a second CFFA 2.0 in slot 5
+  (`mamerun.run(image3=)`), and the IIGS sees it only with slot 5 set to
+  "Your Card" in its battery RAM: by default slots 1 to 6 are its own
+  ports. `build/gsos/slot5.rtc` is that battery RAM, made by the machine
+  (`tests/gsos/bram_main.c` calls WriteBParam, so the checksum is the
+  ROM's; no guess at its algorithm matched); `bram_in=` gives it to a
+  run. MAME then names drives in slot order: slot 5's are hard1 and
+  hard2, slot 7's hard3 and hard4.
 - The bridge uses fixed `/tmp` paths: one bridged MAME at a time.
 - When a GS/OS startup program quits, GS/OS shows its program launcher
   rather than starting it again.

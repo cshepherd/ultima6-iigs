@@ -2,6 +2,7 @@
  *
  * The first time the game asks and no key is waiting, the program has
  * reached its first idle moment; tests take that as "ready". */
+#include "bgspeech.h"
 #include "kbd.h"
 #include "iigs_tool.h"
 #include "farmem.h"
@@ -126,6 +127,7 @@ int C_31FA_000C(int mode)
         far_noted = 1;
         far_watch();
     }
+    speech_poll();                      /* (a line of speech that was waiting its turn) */
     if (taken < queued)
         return (int)queue[taken++];
     last = next_event();

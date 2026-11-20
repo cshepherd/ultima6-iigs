@@ -52,6 +52,7 @@ tools/mame/run-mame.sh.
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -368,12 +369,16 @@ def lua_value(v):
 def run(image, waits, dumps, seconds, settle, ramsize="8M", timeout=None,
         ready=None, inputs=(), occurrence=1, triggers=None, profile=False,
         state_dir=None, load_state=None, traces=(), garbage=None, zip=False, wav=None,
-        image2=None, find=None, card="scsi", window=None, taps=(), guard=None):
+        image2=None, find=None, card="scsi", window=None, taps=(), guard=None, image3=None,
+        bram_in=None, bram_out=None):
     """zip: emulate a 16 MHz ZipGS, as Ample's configuration does (the
     a2_config CPU type, set through a cfg file in MAME's working folder).
     garbage: a seed; RAM is filled with pseudo-random bytes at frame 1.
     wav: a path; MAME's sound output is recorded there (-wavwrite).
     image2: a second ProDOS volume, as the disk card's second drive.
+    image3: a third disk (the speech's HFS volume), on a CFFA2 in slot 5.
+    bram_in: the IIGS's battery RAM to start with (256 bytes, MAME's
+    nvram/apple2gs/rtc); bram_out: where to keep it as the run left it.
     card: slot 7's disk card (MAME's name: scsi, hsscsi, cffa2, ...).
     window: (from, to) frames: profile and taps only then.
     guard: (from, to, reads, armed): watch offsets from..to of the bank
@@ -418,15 +423,30 @@ def run(image, waits, dumps, seconds, settle, ramsize="8M", timeout=None,
     with tempfile.NamedTemporaryFile("w", suffix=".lua", delete=False) as f:
         f.write(lua)
         lua_path = f.name
+    if image3:
+        # A third disk is on a CFFA2 in slot 5 (System 6 does not start
+        # from MAME's SCSI card, docs/TOOLCHAIN.md). The IIGS sees a card
+        # there only if its Control Panel says "Your Card" for slot 5:
+        # bram_in (tools/mame/bram.py makes one). MAME names drives in slot
+        # order: slot 5's are hard1 and hard2, slot 7's hard3 and hard4.
+        if card != "cffa2":
+            raise ValueError("mamerun: a third disk needs card='cffa2'")
+        drives = ["-sl5", "cffa2", "-hard1", os.path.abspath(image3), "-hard3", os.path.abspath(image)]
+        drives += ["-hard4", os.path.abspath(image2)] if image2 else []
+    elif not image2:
+        drives = ["-hard1", os.path.abspath(image)]
+    elif card == "scsi":
+        # A second disk goes on SCSI ID 5; MAME then names it hard1 and the
+        # card's own disk (ID 6, the one it boots) hard2.
+        drives = ["-sl7:scsi:scsibus:5", "harddisk", "-hard1", os.path.abspath(image2),
+                  "-hard2", os.path.abspath(image)]
+    else:                               # (a CFFA's second drive is simply hard2)
+        drives = ["-hard1", os.path.abspath(image), "-hard2", os.path.abspath(image2)]
     cmd = ["mame", "apple2gs", "-rompath", ROMPATH, "-ramsize", ramsize,
            "-sl7", card,
            # A second disk goes on SCSI ID 5; MAME then names it hard1 and the
            # card's own disk (ID 6, the one it boots) hard2.
-           *(["-hard1", os.path.abspath(image)] if not image2 else
-             ["-sl7:scsi:scsibus:5", "harddisk", "-hard1", os.path.abspath(image2),
-              "-hard2", os.path.abspath(image)] if card == "scsi" else
-             # a CFFA's second drive is simply hard2
-             ["-hard1", os.path.abspath(image), "-hard2", os.path.abspath(image2)]),
+           *drives,
            "-video", "none", "-sound", "none", "-nothrottle",
            *(["-wavwrite", os.path.abspath(wav)] if wav else []),
            "-skip_gameinfo", "-noreadconfig", "-plugins",
@@ -439,6 +459,9 @@ def run(image, waits, dumps, seconds, settle, ramsize="8M", timeout=None,
         cmd[cmd.index("-seconds_to_run") + 1] = "1000000"
     env = dict(os.environ, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy")
     with tempfile.TemporaryDirectory() as cwd:   # keeps cfg/nvram out of the tree
+        if bram_in:
+            os.makedirs(os.path.join(cwd, "nvram", "apple2gs"))
+            shutil.copyfile(bram_in, os.path.join(cwd, "nvram", "apple2gs", "rtc"))
         if zip:
             os.makedirs(os.path.join(cwd, "cfg"))
             with open(os.path.join(cwd, "cfg", "apple2gs.cfg"), "w") as f:
@@ -451,6 +474,8 @@ def run(image, waits, dumps, seconds, settle, ramsize="8M", timeout=None,
             out = proc.stdout
         finally:
             os.unlink(lua_path)
+        if bram_out and os.path.exists(os.path.join(cwd, "nvram", "apple2gs", "rtc")):
+            shutil.copyfile(os.path.join(cwd, "nvram", "apple2gs", "rtc"), bram_out)
     result = {"status": "no-output", "frame": None, "hit": None, "ready_frame": None,
               "dumps": {}, "text": [], "regs": {}}
     for line in out.splitlines():

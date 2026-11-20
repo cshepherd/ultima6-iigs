@@ -24,6 +24,7 @@
 #include "tiles.h"
 #include "selftest.h"
 #include "bgmusic.h"
+#include "bgspeech.h"
 #include "farmem.h"
 #include "pfile.h"
 #include "kbd.h"
@@ -102,6 +103,7 @@ void GameExit(int code)
     if (code && !u6_error)
         u6_error = 0xE000 | (u16)code;
     dbg_log_save();
+    speech_shutdown();
     music_shutdown();
     video_shutdown();
     mm_dispose_all(MM_AUX(mm_master_id(), 2));
@@ -145,8 +147,8 @@ int main(void)
         /* Music, if the volume has it. A test is played in silence (the
          * tunes are read from disk at every change, and what is checked
          * does not depend on them) unless it asks. */
-        if (!scripted || (u6_test[1] & TEST_MUSIC))
-            music_init();
+        if ((!scripted || (u6_test[1] & TEST_MUSIC)) && music_init() == 0)
+            speech_init();              /* (the FM Towns' voices, if their volume is there) */
         u6_test[1] &= ~TEST_MUSIC;
         mt_get_tick(&t0);
         view_verify = u6_test[1] == 3;  /* a test: check the view's cache as it goes */
@@ -171,6 +173,7 @@ int main(void)
         u6_state = U6_TESTED;
     }
     dbg_log_save();
+    speech_shutdown();
     music_shutdown();
     video_shutdown();
     fail("DisposeAll", mm_dispose_all(id));

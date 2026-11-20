@@ -273,6 +273,8 @@ def main():
                          "and the sound chip's eight channels)")
     ap.add_argument("--trace", action="append", default=[], metavar="NAME",
                     help="a 16-bit variable: every frame at which it changed, and to what")
+    ap.add_argument("--speech", metavar="VOLUME.hdv",
+                    help="the speech's HFS volume as a third disk (on a CFFA2 in slot 5)")
     ap.add_argument("--music", action="store_true",
                     help="have the music played (a run with a test file is silent otherwise: "
                          "src/engine/main.c TEST_MUSIC)")
@@ -410,6 +412,8 @@ def main():
                                   "tested": (rel("u6_state"), TESTED)}, inputs=inputs,
                         traces=[("state", rel("u6_state")), ("error", rel("u6_error"))]
                         + [("t_" + name, rel(name)) for name in args.trace], wav=args.wav,
+                        image3=args.speech,
+                        bram_in=os.path.join(args.build, "gsos", "slot5.rtc") if args.speech else None,
                         find=(syms["gs_sig"] & 0xFFFF, SIG), card="cffa2", image2=vol,
                         profile=bool(args.profile), ramsize=args.ram, zip=args.zip,
                         garbage=args.garbage, guard=guard,

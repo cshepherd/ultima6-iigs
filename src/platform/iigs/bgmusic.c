@@ -33,6 +33,8 @@ unsigned long music_tail;               /* (asm/bgmusic.s) where the tune's inst
 unsigned short music_regs[2];           /* (asm/bgmusic.s) X and Y as the player's last call left them */
 unsigned short music_ticks[2];          /* [0]: sixtieths of a second the last tune took to read (or
                                          * to find already read) */
+unsigned short music_keep_running;
+unsigned long music_hold_until;
 
 unsigned short ntp_prepare(unsigned long player, unsigned long tune, unsigned short doubled);
 unsigned short ntp_call(unsigned long player, unsigned short entry, unsigned short a);
@@ -40,9 +42,9 @@ void ntp_stop(unsigned long player);
 
 #define NTP_PLAY 3                      /* the player's entries, as its source lists them */
 
-static char *song_file[12] = {
+static char *song_file[MUSIC_SILENCE] = {
     "ultima", "bootup", "intro", "create", "forest", "hornpipe",
-    "engage", "stones", "dungeon", "brit", "gargoyle", "end"
+    "engage", "stones", "dungeon", "brit", "gargoyle", "end", "bootup", "silence"
 };
 
 static Handle player_h, tune_h;
@@ -160,7 +162,7 @@ static unsigned short set_handle_size(Handle h, unsigned long size)
  * the same few. It is kept only as long as nobody needs the memory: the
  * block is one the Memory Manager may purge (and move, when it is not the
  * one being played). */
-static Handle kept[12];
+static Handle kept[MUSIC_SILENCE];
 static unsigned short playing_kept;     /* tune_h is one of them */
 #define KEEP_PURGE 2
 
@@ -179,8 +181,18 @@ static void let_go(void)
 
 void music_stop(void)
 {
+    unsigned long now = 0, until;
+
     if (music_state != MUSIC_PLAYING)
         return;
+    /* (the line being spoken first: no longer than a line can be) */
+    mt_get_tick(&now);
+    until = music_hold_until;
+    if (until > now + 600UL)
+        until = now + 600UL;
+    while (now < until)
+        mt_get_tick(&now);
+    music_hold_until = 0;
     ntp_stop(music_player);
     if (tool_started)
         set_user_irq(user_before, 0);
@@ -284,8 +296,11 @@ unsigned short music_play(unsigned short song)
     if (song == 13)                     /* (a musical instrument used: the ST's tune for 2) */
         song = 2;
     if (song == 0 || song > 12) {
-        music_stop();
-        return 0;
+        if (!music_keep_running || music_state == MUSIC_NONE) {
+            music_stop();
+            return 0;
+        }
+        song = MUSIC_SILENCE;           /* (the player kept going for the speech) */
     }
     if (music_state == MUSIC_PLAYING && song == music_song)
         return 0;
@@ -330,12 +345,13 @@ void music_shutdown(void)
 {
     unsigned short i;
 
+    music_hold_until = 0;
     music_stop();
     if (music_state == MUSIC_NONE)
         return;
     mm_dispose_all(MUSIC_ID);           /* the player and every tune kept */
     player_h = 0;
-    for (i = 0; i < 12; i++)
+    for (i = 0; i < MUSIC_SILENCE; i++)
         kept[i] = 0;
     music_state = MUSIC_NONE;
 }

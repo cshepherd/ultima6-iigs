@@ -7,8 +7,10 @@
  * relative to the game's folder: prefix 9, the folder this program was
  * launched from, when it holds DATA (the program beside its data, as
  * installed); else the volume /ULTIMA6 (the program elsewhere, as the
- * tests' startup program on a System 6 volume). '/' separates throughout:
- * GS/OS takes the first separator it meets. */
+ * tests' startup program on a System 6 volume). A path that begins with
+ * '/' is a full one, taken as it is ("/U6SPEECH/S005", the speech's own
+ * volume). '/' separates throughout: GS/OS takes the first separator it
+ * meets. */
 #include <string.h>
 #include "gsos.h"
 #include "pfile.h"
@@ -53,7 +55,7 @@ static unsigned short put_path(const char *path)
             root = "/ULTIMA6/";
         gs_data_root = root[0] == '9' ? '9' : 'U';
     }
-    r = (unsigned short)strlen(root);
+    r = path[0] == '/' ? 0 : (unsigned short)strlen(root);
     if (n == 0 || r + n > 2 * 64)
         return PF_E_NAME;
     memcpy(p, root, r);
