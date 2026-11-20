@@ -370,13 +370,17 @@ def run(image, waits, dumps, seconds, settle, ramsize="8M", timeout=None,
         ready=None, inputs=(), occurrence=1, triggers=None, profile=False,
         state_dir=None, load_state=None, traces=(), garbage=None, zip=False, wav=None,
         image2=None, find=None, card="scsi", window=None, taps=(), guard=None, image3=None,
-        bram_in=None, bram_out=None):
+        bram_in=None, bram_out=None, card3="cffa2"):
     """zip: emulate a 16 MHz ZipGS, as Ample's configuration does (the
     a2_config CPU type, set through a cfg file in MAME's working folder).
     garbage: a seed; RAM is filled with pseudo-random bytes at frame 1.
     wav: a path; MAME's sound output is recorded there (-wavwrite).
     image2: a second ProDOS volume, as the disk card's second drive.
-    image3: a third disk (the speech's HFS volume), on a CFFA2 in slot 5.
+    image3: a third disk (the speech's HFS volume), on card3 in slot 5:
+    "cffa2" (GS/OS reads only its first 32 MB there), "scsi" or "hsscsi"
+    (tried 2026-11-20: with scsi GS/OS does not start, with hsscsi it makes
+    no device of it, a ProDOS disk or an HFS one, with Apple's SCSI drivers
+    or without).
     bram_in: the IIGS's battery RAM to start with (256 bytes, MAME's
     nvram/apple2gs/rtc); bram_out: where to keep it as the run left it.
     card: slot 7's disk card (MAME's name: scsi, hsscsi, cffa2, ...).
@@ -424,15 +428,19 @@ def run(image, waits, dumps, seconds, settle, ramsize="8M", timeout=None,
         f.write(lua)
         lua_path = f.name
     if image3:
-        # A third disk is on a CFFA2 in slot 5 (System 6 does not start
-        # from MAME's SCSI card, docs/TOOLCHAIN.md). The IIGS sees a card
-        # there only if its Control Panel says "Your Card" for slot 5:
-        # bram_in (tools/mame/bram.py makes one). MAME names drives in slot
-        # order: slot 5's are hard1 and hard2, slot 7's hard3 and hard4.
+        # A third disk is on a card in slot 5, slot 7's CFFA2 being the one
+        # System 6 starts from (it does not start from MAME's SCSI card,
+        # docs/TOOLCHAIN.md). The IIGS sees a card there only if its Control
+        # Panel says "Your Card" for slot 5: bram_in (tools/mame/bram.py
+        # makes one). MAME names drives in slot order: slot 5's first.
         if card != "cffa2":
             raise ValueError("mamerun: a third disk needs card='cffa2'")
-        drives = ["-sl5", "cffa2", "-hard1", os.path.abspath(image3), "-hard3", os.path.abspath(image)]
-        drives += ["-hard4", os.path.abspath(image2)] if image2 else []
+        if card3 == "cffa2":            # (hard1, hard2; slot 7's hard3, hard4)
+            drives = ["-sl5", "cffa2", "-hard1", os.path.abspath(image3), "-hard3", os.path.abspath(image)]
+            drives += ["-hard4", os.path.abspath(image2)] if image2 else []
+        else:                           # (its disk, ID 6, hard1; slot 7's hard2, hard3)
+            drives = ["-sl5", card3, "-hard1", os.path.abspath(image3), "-hard2", os.path.abspath(image)]
+            drives += ["-hard3", os.path.abspath(image2)] if image2 else []
     elif not image2:
         drives = ["-hard1", os.path.abspath(image)]
     elif card == "scsi":

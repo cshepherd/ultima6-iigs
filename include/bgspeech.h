@@ -19,6 +19,16 @@ void speech_begin(unsigned short script);   /* a conversation with this script b
 void speech_printed(unsigned short pc);     /* the script's byte before `pc` was printed */
 void speech_end(void);                  /* the conversation is over (its last line plays on) */
 void speech_poll(void);                 /* the game is waiting: the next line, if one is due */
+
+/* A conversation's pause for a key (its script's wait, the text window's
+ * "more", a '*'): speech_wait(1) before, speech_wait(0) after. If a line
+ * was spoken since the pause before, the pause goes on by itself once the
+ * voice has ended: speech_auto_key is then 1, and the key wait (kbd.c)
+ * gives a space as if it were typed. A key typed goes on at once, as ever;
+ * a pause after words with no voice waits for one. */
+void speech_wait(unsigned short on);
+unsigned short speech_auto_key(void);
+void speech_quiet(void);                /* stop the voice now (the player switched voices off) */
 void speech_shutdown(void);
 
 #define SPEECH_NONE  0
@@ -29,5 +39,6 @@ extern unsigned short speech_error;     /* $E2xx a file (00 not there, 01 not wh
 extern unsigned short speech_said;      /* lines started so far */
 extern unsigned short speech_last;      /* the last one started: where it begins in its script */
 extern unsigned short speech_script;    /* the script whose lines are at hand, $FFFF none */
+extern unsigned short speech_talking;   /* in a conversation (speech_begin to speech_end), voiced or not */
 
 #endif

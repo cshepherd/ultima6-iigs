@@ -16,6 +16,7 @@
  * to QUEUE of them. */
 #include <string.h>
 #include "iigs_tool.h"
+#include "gsos.h"
 #include "pfile.h"
 #include "dbglog.h"
 #include "bgmusic.h"
@@ -32,6 +33,7 @@
 
 unsigned short speech_state, speech_error, speech_said, speech_last;
 unsigned short speech_script = 0xFFFF;
+unsigned short speech_talking;
 
 void ntp_stream(unsigned long player, unsigned long block);    /* asm/bgmusic.s */
 void doc_halt(unsigned short first, unsigned short count);
@@ -43,6 +45,11 @@ static unsigned long where[LINES_MOST], length[LINES_MOST];
 static unsigned char table[12 * LINES_MOST];
 static unsigned short queue[QUEUE], queued;
 static unsigned long speaking_until;    /* a tick count */
+/* the conversation's pauses carried on by themselves (speech_wait) */
+#define AUTO_AFTER 45                   /* sixtieths of a second after the voice has ended */
+#define AUTO_SHOWN 60                   /* and at least this long after the pause began */
+static unsigned short waiting, said_mark;
+static unsigned long waiting_since;
 static Handle clip_h;
 static unsigned long clip;
 static unsigned char block[13 + 2 * 2];
@@ -55,6 +62,42 @@ static unsigned short word_at(const unsigned char *p)
 static unsigned long long_at(const unsigned char *p)
 {
     return (unsigned long)word_at(p) | (unsigned long)word_at(p + 2) << 16;
+}
+
+/* What GS/OS has, to the log, when the volume is not there: each device's
+ * name, size in blocks, slot and the volume on it (DInfo, Volume). */
+#define LO(x) ((unsigned short)(unsigned long)(x))
+#define HI(x) ((unsigned short)((unsigned long)(x) >> 16))
+static void log_devices(void)
+{
+    static unsigned short dev[20], vol[20], di[11], vp[5];
+    static char name[32];
+    unsigned short n, k, e;
+
+    for (n = 1; n < 24; n++) {
+        dev[0] = 36;                    /* (a result buffer: its size, then a GS/OS string) */
+        di[0] = 8;                      /* DInfo: devNum, devName, characteristics, totalBlocks, */
+        di[1] = n;                      /* slotNum, unitNum, version, deviceID */
+        di[2] = LO(dev);
+        di[3] = HI(dev);
+        if (gsos_call(0x202C, di) != 0)
+            break;
+        for (k = 0; k < dev[1] && k < 30; k++)
+            name[k] = ((char *)(dev + 2))[k];
+        name[k] = 0;
+        vol[0] = 36;
+        vol[1] = 0;
+        vp[0] = 2;                      /* Volume: devName (a GS/OS string), volName */
+        vp[1] = LO(dev + 1);
+        vp[2] = HI(dev + 1);
+        vp[3] = LO(vol);
+        vp[4] = HI(vol);
+        e = gsos_call(0x2008, vp);
+        ((char *)(vol + 2))[vol[1] < 30 ? vol[1] : 30] = 0;
+        dbg_log("speech: device %u %s: %lu blocks, slot %u unit %u, id $%04x; volume %s ($%04x)", n, name,
+                (unsigned long)di[5] | (unsigned long)di[6] << 16, di[7], di[8], di[10],
+                e ? "-" : (char *)(vol + 2), e);
+    }
 }
 
 unsigned short speech_init(void)
@@ -70,7 +113,8 @@ unsigned short speech_init(void)
     f = pf_open("/U6SPEECH/INFO", PF_READ);
     if (f < 0) {
         speech_error = 0xE200;
-        dbg_log("speech: no volume U6SPEECH ($%04x)", pf_last_error());
+        dbg_log("speech: no /U6SPEECH/INFO ($%04x: $45 no volume, $46 no file)", pf_last_error());
+        log_devices();
         return speech_error;
     }
     pf_close(f);
@@ -120,6 +164,9 @@ void speech_begin(unsigned short script)
     unsigned char head[12];
     unsigned short i;
 
+    speech_talking = 1;
+    waiting = 0;
+    said_mark = speech_said;
     if (speech_state != SPEECH_READY)
         return;
     silence();                          /* (no voice of the last conversation's over this one) */
@@ -240,10 +287,41 @@ void speech_poll(void)
     say(next);
 }
 
+void speech_wait(unsigned short on)
+{
+    if (on) {
+        waiting = 1;
+        mt_get_tick(&waiting_since);
+    } else {
+        waiting = 0;
+        said_mark = speech_said;        /* (the next pause: only if a line is spoken before it) */
+    }
+}
+
+unsigned short speech_auto_key(void)
+{
+    unsigned long now = 0;
+
+    if (!waiting || !speech_talking || speech_state != SPEECH_READY || speech_said == said_mark || queued)
+        return 0;
+    mt_get_tick(&now);
+    return now >= speaking_until + AUTO_AFTER && now >= waiting_since + AUTO_SHOWN;
+}
+
 void speech_end(void)
 {
     /* (its last line plays on: the music waits for it, music_hold_until) */
+    speech_talking = 0;
+    waiting = 0;
     close_script();
+}
+
+void speech_quiet(void)
+{
+    if (speech_state != SPEECH_READY)
+        return;
+    silence();
+    queued = 0;
 }
 
 void speech_shutdown(void)

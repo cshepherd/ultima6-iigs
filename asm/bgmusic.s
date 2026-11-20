@@ -137,6 +137,62 @@ doc_halt        PHP
                 PLP
                 RTL
 
+; void doc_volume(unsigned short first, unsigned short count, unsigned short volume)
+; Oscillators first .. first+count-1 given a volume (0-255), with
+; interrupts shut out (a looped sound made louder or softer as it plays).
+                FGX2_EXPORT doc_volume
+doc_volume      PHP
+                SEI
+                LDA     5,S                     ; first
+                TAX
+                LDA     7,S                     ; count
+                TAY
+                LDA     9,S                     ; volume
+                STA     $80                     ; (direct page below $98: free)
+                SEP     #$30
+                MX      %11
+                LDAL    MU_IRQ_VOLUME
+                AND     #$0F
+                STAL    MU_SOUND_CTL
+:dv_next        CPY     #0
+                BEQ     :dv_done
+                JSR     mu_ready
+                TXA
+                ORA     #$40
+                STAL    MU_SOUND_ADDR
+                LDA     $80
+                STAL    MU_SOUND_DATA
+                INX
+                DEY
+                BRA     :dv_next
+:dv_done        REP     #$30
+                MX      %00
+                PLP
+                RTL
+
+; unsigned short irq_off(void) / void irq_restore(unsigned short p)
+; Interrupts shut out, and let in again as they were: around a change the
+; player's interrupt must not see half made (bgsfx.c).
+                FGX2_EXPORT irq_off
+irq_off         PHP
+                SEI
+                SEP     #$20
+                MX      %10
+                PLA                             ; (the status as it was)
+                REP     #$20
+                MX      %00
+                AND     #$00FF
+                RTL
+
+                FGX2_EXPORT irq_restore
+irq_restore     SEP     #$20
+                MX      %10
+                LDA     4,S
+                PHA
+                PLP                             ; (16-bit registers again: they were)
+                MX      %00
+                RTL
+
 ; void ntp_stop(unsigned long player)
 ;
 ; The player's own stop (its entry 6) halts its oscillators, gives the

@@ -58,8 +58,8 @@ and mouse: walking, fighting, dying and being raised, casting (all
 eight circles), talking (some fifty people tried), the status pages,
 camping, day and night and everybody's schedules, dungeons, ships, a
 balloon, moon gates (the Orb's and midnight's), a shrine freed with its
-rune and mantra, saving and restoring. Music, if the volume has it; no
-sound effects.
+rune and mantra, saving and restoring. Music, if the volume has it; the
+FM Towns edition's voices and sound effects, if their volume is there.
 
 How it is known to be right: the original `GAME.PRG` runs in Hatari from
 the same random seed and is given the same keys and the same mouse
@@ -78,7 +78,7 @@ IIGS alone (`make test-game` clicks on the map through MAME's mouse).
 
 Not there yet:
 
-- Sound effects. The music is there: the twelve tunes, made from MIDI
+- A real machine's sound. The music is there: the twelve tunes, made from MIDI
   files of them with the Roland MT-32's own patches cut from a SoundFont
   (`make music`; neither is in the repository, and without them the game
   is silent), played by NinjaForce's NinjaTracker+ player where the game
@@ -86,11 +86,22 @@ Not there yet:
   (`docs/PORTING.md`, "Music"; Control-Z turns it off). So are the FM
   Towns edition's voices, from that edition's disc (not in the
   repository either), on an HFS volume of their own beside the game's,
-  spoken as the conversations print their lines: 6,385 lines of 198
+  spoken as the conversations print their lines (and a pause after a
+  spoken line goes on by itself when the voice ends): 6,385 lines of 198
   characters (`make speech-volume`; `docs/fmtowns-audit.md`), so far
-  heard on the emulated IIGS only. Every tune leaves the last quarter of
-  the sound chip's memory and eleven of its oscillators free, which the
-  voices use; there are no sound effects yet.
+  heard on the emulated IIGS only. So are that edition's sound effects,
+  on the same volume, where it plays them: the MS-DOS game's places for
+  an effect, the words of every spell cast, and the sounds of clocks,
+  bells, fires, fountains, water wheels and fields near the party
+  (`make test-sfx`; `docs/fmtowns-audit.md`, "The sound effects").
+  Open-Apple-N, -S and -V turn the music, the effects and the voices off
+  and on, each on its own (kept for the next time in the saved game's
+  folder, SOUNDPREFS). A player who wants the effects but never the voices
+  can use the effects-only volume instead (`make sfx-volume`, 0.7 MB;
+  any disk card will do), or delete or move the full volume's Snnn files
+  and keep its SFX and INFO: a missing file is silence, never a fault.
+  Every tune leaves the last quarter of the sound chip's memory and eleven of
+  its oscillators free, which the voices and the effects use.
 - Speed. At 16 MHz a step takes a quarter of a second and a round of
   the opening fight under three seconds; at 2.8 MHz five times that
   (`docs/PORTING.md`, "Speed"). The hottest loops are in assembly; the
@@ -164,6 +175,8 @@ keyboard changes:
 | Open-Apple with a command's letter | make it what a mouse click does (Alt on the PC) |
 | Control-S, Control-R | save; restore |
 | Control-Q, or Open-Apple with X | leave the game |
+| Control-Z | all sound off and on (the original's) |
+| Open-Apple with N, S or V | the music, the sound effects or the voices off and on |
 | Delete | backspace when typing |
 
 The mouse does what it does on the ST: click on the map to walk there or
@@ -223,7 +236,10 @@ make test-music      # their notes against the MIDI files'; two of them played o
 make speech          # build/speech: the FM Towns disc's speech listed, and each spoken line's place in
                      # the ST's conversation scripts (FMTOWNS_SRC: the disc's folder)
 make speech-volume   # build/speech/U6SPEECH.hdv: the voices, an HFS volume of 176.5 MB, for a disk of its own
+make sfx-volume      # build/speech/U6SPEECH-SFX.hdv: the same volume with the sound effects only, 0.7 MB
 make test-speech     # two conversations in the game on the emulated IIGS with a small such volume, heard
+make test-sfx        # the sound effects in the game, heard: a spell, a clock, a fountain; the switches
+                     # (Open-Apple-N, -S, -V) and the effects-only volume
 make release         # build/release: the volume to play from, the program with its icon
 make test-release    # that volume: from the introduction into the game by the keyboard
 make release-shot    # build/release/finder: that volume opened in the Finder, as pictures
@@ -250,10 +266,10 @@ before anything uses them: every test assumes exactly those bytes.
 |---|---|
 | `src/game/` | the game: the MS-DOS source, adapted (`docs/PORTING.md`) |
 | `tools/music/`, `tests/music/` | the music: MIDI to module (`mid2mod.py`; its instruments cut from a SoundFont of the MT-32, `sf2.py` and `sampler.py`, or made, `waves.py`), a module looked at and played here (`modplay.py`), what the tunes take of the sound chip (`ntpinfo.py`), the player made loadable anywhere (`ntpreloc.py`), and the tests that play an NTP file on the IIGS (`ntp_test.py`) and listen to the game, the introduction and the ending (`game_music.py`) |
-| `tools/speech/`, `tests/speech/` | the FM Towns edition's speech: its disc read (`iso.py`), its libraries and the conversation scripts (`u6conv.py`), every spoken line given its place in the ST's scripts and the voices packed (`u6speech.py`), the HFS volume they go on (`hfs.py`), and the test that hears them in the game (`game_speech.py`; `docs/fmtowns-audit.md`) |
+| `tools/speech/`, `tests/speech/` | the FM Towns edition's speech: its disc read (`iso.py`), its libraries and the conversation scripts (`u6conv.py`), every spoken line given its place in the ST's scripts and the voices packed (`u6speech.py`), the HFS volume they go on (`hfs.py`) with the sound effects (`SFX`), and the tests that hear them in the game (`game_speech.py`, `game_sfx.py`; `docs/fmtowns-audit.md`) |
 | `src/ending/`, `src/intro/`, `src/cine/` | the ending and the introduction, programs of their own (the ST's `END.PRG` and `U.PRG`), and what they stand on: shapes, pages, text (`cine.c` for the ending; `stage.c` and `text.c` for the introduction) |
 | `src/engine/` | what the game stands on: tiles, graphics calls, sprites, the map view's cache, LZW, keyboard, far memory, the program's `main` |
-| `src/platform/gsos/`, `src/platform/iigs/` | GS/OS files, Toolbox calls, the screen, the log, the background music (`bgmusic.c`: NinjaTracker's player loaded and the songs handed to it), the FM Towns voices (`bgspeech.c`) |
+| `src/platform/gsos/`, `src/platform/iigs/` | GS/OS files, Toolbox calls, the screen, the log, the background music (`bgmusic.c`: NinjaTracker's player loaded and the songs handed to it), the FM Towns voices (`bgspeech.c`) and sound effects (`bgsfx.c`) |
 | `asm/` | start-up, Toolbox glue, the blitters (`gr_blit.s`), the game's hottest loops (`objlist.s`), and the calls into the music's player (`bgmusic.s`) |
 | `include/` | platform headers |
 | `tools/u6/` | host tools for the original data: `u6st.py` (readers), `tiles.py`, `pixmap.py` and `shapes.py` (converters), `endtext.py` (the ending's words out of `END.PRG`), `scene.py`, `game_files.py`, `import_pc.py`, `function_map.py` |

@@ -3,6 +3,7 @@
  * The first time the game asks and no key is waiting, the program has
  * reached its first idle moment; tests take that as "ready". */
 #include "bgspeech.h"
+#include "bgsfx.h"
 #include "kbd.h"
 #include "iigs_tool.h"
 #include "farmem.h"
@@ -128,6 +129,7 @@ int C_31FA_000C(int mode)
         far_watch();
     }
     speech_poll();                      /* (a line of speech that was waiting its turn) */
+    sfx_poll();                         /* (a looped sound kept going) */
     if (taken < queued)
         return (int)queue[taken++];
     last = next_event();
@@ -135,6 +137,8 @@ int C_31FA_000C(int mode)
         while (last != 0 && (k = next_event()) != 0)
             last = k;
     }
+    if (last == 0 && speech_auto_key())
+        return ' ';                     /* (a conversation's pause, its voice ended: bgspeech.h) */
     if (last == 0 && mouse_script_steps()) {
         /* A test with a mouse (mouse.c). A click can leave the game waiting
          * for a key in a loop where it never looks at the mouse as the

@@ -7,6 +7,7 @@
 
 */
 #include "u6.h"
+#include "soundprefs.h"/*IIGS: Open-Apple-N, -S, -V*/
 
 /*IIGS: no <math.h> (it was there for abs)*/
 
@@ -1336,6 +1337,12 @@ C_0A33_1CB4() {
 					CON_printf(SoundOnMsg);
 				}
 			break;
+			/*IIGS: Open-Apple (Alt) with N, S, V: the music, the sound
+			effects, the voices, each off or on (music.c MUS_Switch; Alt-M
+			and Alt-B are the mouse's move and combat, seg_0C9C.c)*/
+			case 0x131: MUS_Switch(SOUND_MUSIC); break;
+			case 0x11F: MUS_Switch(SOUND_SFX); break;
+			case 0x12F: MUS_Switch(SOUND_VOICES); break;
 			case 8:/*<CTRL+H>*/
 				CON_printf(/*042C*/"Help ");
 				D_04A1 = !D_04A1;

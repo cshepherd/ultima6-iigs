@@ -123,6 +123,47 @@ class Scripts(unittest.TestCase):
         self.assertEqual((rate, x), (16000, [0, 5, -5, 127, -127, 0]))
 
 
+class SoundEffects(unittest.TestCase):
+    """SOUNDS1.DAT (one LZW item, a library inside) and SOUNDS2.DAT (a
+    library), and the SFX file made of them: its table, the sounds at the
+    speech's rate with their tails of silence."""
+
+    class Disc:
+        def __init__(self, files):
+            self.files = files
+
+        def read(self, name):
+            return self.files[name]
+
+    def sound(self, n, rate=16000):
+        return struct.pack("<H", rate) + bytes((k * 7) & 0x7F | (0x80 if k & 8 else 0) for k in range(n))
+
+    def test_items_and_file(self):
+        import shutil
+        if not shutil.which("sox"):
+            self.skipTest("no sox")
+        one = library([self.sound(60), self.sound(90, 10667)], end_entry=True)   # (lzw_pack: short)
+        packed = lzw_pack(one)
+        two = library([self.sound(1600), None, self.sound(300, 15000)])
+        disc = self.Disc({"SOUNDS1.DAT": packed, "SOUNDS2.DAT": two})
+        lists = u6speech.sfx_items(disc)
+        self.assertEqual([len(x) for x in lists], [2, 3])
+        self.assertIsNone(lists[1][1])
+        data, sounds = u6speech.sfx_file(lists)
+        magic, ver, n1, n2, fc, rate = struct.unpack_from("<4sHHHHH", data, 0)
+        self.assertEqual((magic, ver, n1, n2, fc, rate), (b"U6FX", 1, 2, 3, u6speech.FC, round(u6speech.RATE)))
+        rows = [struct.unpack_from("<LLHH", data, 14 + 12 * i) for i in range(5)]
+        self.assertEqual([r[2] for r in rows], [16000, 10667, 16000, 0, 15000])
+        self.assertEqual(rows[3][:2], (0, 0))                       # (an empty place)
+        for (at, n, _, _), s in zip(rows, sounds):
+            if n:
+                self.assertEqual(data[at:at + n], s)
+                self.assertNotIn(0, s)                              # (the chip stops at a 0)
+                self.assertEqual(data[at + n:at + n + u6speech.SFX_TAIL], b"\x80" * u6speech.SFX_TAIL)
+        # at the speech's rate: 1,600 samples made for 16,000 Hz, some 1,100 here
+        self.assertAlmostEqual(rows[2][1] / (1600 * u6speech.RATE / 16000), 1.0, delta=0.02)
+
+
 class Hfs(unittest.TestCase):
     def test_round_trip(self):
         import hfs
@@ -144,6 +185,18 @@ class Hfs(unittest.TestCase):
         _, _, (head, _, _) = v.records(0)
         depth = struct.unpack_from(">H", head, 0)[0]
         self.assertGreater(depth, 1)                                # (index nodes were needed)
+
+    def test_first(self):
+        import hfs
+        import tempfile
+        files = [("S001", b"a" * 5000), ("SFX", b"fx" * 1500), ("INFO", b"{}"), ("S000", b"b" * 100)]
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "v.hdv")
+            hfs.make(path, "U6SPEECH", files, first=("SFX", "INFO"))
+            data = open(path, "rb").read()
+        self.assertEqual(hfs.Volume(data).files(), dict(files))      # (the catalog by name still)
+        self.assertLess(data.find(b"fx" * 1500), data.find(b"b" * 100))
+        self.assertLess(data.find(b"b" * 100), data.find(b"a" * 5000))
 
     def test_names(self):
         import hfs

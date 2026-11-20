@@ -13,6 +13,10 @@ emulated IIGS with the speech's volume as a third disk.
 2. The play suite's talk32 (tests/play/scripts.txt): one line after
    another, every one of them a line of script 32's, and none started
    before the one before had played to its end.
+3. Lord British again, no key after the first: the pause after his
+   greeting must go on by itself once the greeting has been spoken (by
+   3/4 s after it, bgspeech.c AUTO_AFTER, and not 2 s), and the pause
+   after the words that follow, which have no voice, must not.
 
 The volume (default BUILD/speech/U6SPEECH-TEST.hdv, `make
 speech-test-volume`: these characters only) is copied for each run, as
@@ -44,7 +48,7 @@ RATE = 8000                             # what both sounds are compared at
 LORD_BRITISH = ("307,349,0", "t,up,return,space")
 
 
-def run(args, work, name, at, keys, wait):
+def run(args, work, name, at, keys, wait, traces=()):
     """The game with music and speech on; (its output, the recording)."""
     folder = os.path.join(work, "save-" + name)
     os.makedirs(folder)
@@ -57,6 +61,7 @@ def run(args, work, name, at, keys, wait):
                         "--music", "--seed", "0x1235", "--savegame", folder, "--keys", keys,
                         "--wait", str(wait), "--speech", volume, "--wav", heard,
                         "--trace", "speech_last", "--trace", "speech_script",
+                        *[a for t in traces for a in ("--trace", t)],
                         "--dump", "speech_error:2", "--dump", "speech_state:2"],
                        capture_output=True, text=True, stdin=subprocess.DEVNULL)
     return r.stdout + r.stderr, heard
@@ -175,6 +180,27 @@ def case_queue(args, work, matches):
     return "; ".join(bad) or None
 
 
+def case_auto(args, work, matches):
+    out, _ = run(args, work, "auto", LORD_BRITISH[0], "t,up,return,space", 30, traces=("_bgspeech_waiting",))
+    started = trace(out, "speech_last")[1:]
+    waits = trace(out, "_bgspeech_waiting")[1:]
+    first = min(lines_of(matches, 5))
+    if not started or started[0][1] != first:
+        return f"his greeting did not start (lines started: {started})"
+    ends = (started[0][0] + lines_of(matches, 5)[first]["speech"]["seconds"] * 60)
+    on = [f for f, v in waits if v == 1 and f > started[0][0]]
+    off = [f for f, v in waits if v == 0 and on and f > on[0]]
+    if not on or not off:
+        return f"no pause after the greeting went on by itself (pauses: {waits})"
+    late = (off[0] - ends) / 60
+    still = waits[-1][1] == 1 and waits[-1][0] > off[0]
+    good = 0.7 <= late <= 2.0 and still
+    print(f"   auto: the greeting spoken from frame {started[0][0]} to about {ends:.0f}; its pause went on by "
+          f"itself at {off[0]} ({late:+.2f} s); the next, after words with no voice, "
+          + ("waits" if still else "did NOT wait") + ": " + ("as it should be" if good else "NOT IT"))
+    return None if good else "the pause after a spoken line did not go on as it should"
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--build", default=os.path.join(ROOT, "build"))
@@ -186,7 +212,8 @@ def main():
     work = args.keep or tempfile.mkdtemp(prefix="u6speech")
     os.makedirs(work, exist_ok=True)
     try:
-        failures = [f for f in (case_lord_british(args, work, matches), case_queue(args, work, matches)) if f]
+        failures = [f for f in (case_lord_british(args, work, matches), case_queue(args, work, matches),
+                                case_auto(args, work, matches)) if f]
     finally:
         if not args.keep:
             shutil.rmtree(work, ignore_errors=True)

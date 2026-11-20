@@ -25,6 +25,8 @@
 #include "selftest.h"
 #include "bgmusic.h"
 #include "bgspeech.h"
+#include "bgsfx.h"
+#include "soundprefs.h"
 #include "farmem.h"
 #include "pfile.h"
 #include "kbd.h"
@@ -42,6 +44,7 @@ u16 u6_error;                           /* the first error, 0 for none */
 u16 u6_test[2];                         /* DATA/U6TEST: seed, stage */
 static u16 scripted;                    /* there is such a file: a test */
 #define TEST_MUSIC 0x8000               /* in its stage: the test wants the music played */
+#define TEST_QUIET 0x4000               /* and with it: the songs silent (the sound effects heard alone) */
 
 static u16 fail(char *what, u16 err)
 {
@@ -103,6 +106,7 @@ void GameExit(int code)
     if (code && !u6_error)
         u6_error = 0xE000 | (u16)code;
     dbg_log_save();
+    sfx_shutdown();
     speech_shutdown();
     music_shutdown();
     video_shutdown();
@@ -147,9 +151,14 @@ int main(void)
         /* Music, if the volume has it. A test is played in silence (the
          * tunes are read from disk at every change, and what is checked
          * does not depend on them) unless it asks. */
-        if ((!scripted || (u6_test[1] & TEST_MUSIC)) && music_init() == 0)
+        sound_prefs_load();             /* (the player's switches: Open-Apple-N, -S, -V) */
+        if ((u6_test[1] & TEST_QUIET) || (sound_off & SOUND_MUSIC))
+            music_tunes_quiet = 1;
+        if ((!scripted || (u6_test[1] & TEST_MUSIC)) && music_init() == 0) {
             speech_init();              /* (the FM Towns' voices, if their volume is there) */
-        u6_test[1] &= ~TEST_MUSIC;
+            sfx_init();                 /* (and its sound effects) */
+        }
+        u6_test[1] &= ~(TEST_MUSIC | TEST_QUIET);
         mt_get_tick(&t0);
         view_verify = u6_test[1] == 3;  /* a test: check the view's cache as it goes */
         if (u6_test[1] == 3)            /* and keep what random numbers are asked for */
@@ -173,6 +182,7 @@ int main(void)
         u6_state = U6_TESTED;
     }
     dbg_log_save();
+    sfx_shutdown();
     speech_shutdown();
     music_shutdown();
     video_shutdown();

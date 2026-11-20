@@ -1548,6 +1548,7 @@ static C_27A1_335A(int bp06) {
 static C_27A1_338D() {
 	int si, di;
 
+	MUS_0065(1003, 64);/*IIGS: the FM Towns' bell ($30634)*/
 	for(si = 0; si < NumAnimData; si ++) {
 		if(D_67E4[si] == BaseTile[OBJ_0EC]) {
 			for(di = 0; di < 0x10; di ++) {

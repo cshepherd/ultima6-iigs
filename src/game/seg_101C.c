@@ -441,7 +441,9 @@ C_101C_0ACC() {
 	AllowNPCTeleport = 0;
 	ScreenFade = 1;
 	ShowObjects();
-	MUS_0065(21, 0);
+	/*IIGS: MUS_0065(21, 0) was here: the FM Towns plays it before this is
+	called, where the party dies (seg_1E0F.c) or "help" is cast
+	(seg_1944.c)*/
 	OtherAnimations();
 	MUS_09A8();
 	StatusDirty = 1;

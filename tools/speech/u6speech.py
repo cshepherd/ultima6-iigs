@@ -7,7 +7,7 @@ ST's conversations (host side; nothing here runs on the IIGS).
     u6speech.py dump-dialogue SOURCE --edition towns|st --out FILE.json
     u6speech.py match TOWNS.json ST.json --out MATCHES.json [--unmatched FILE.csv] [--samples SAMPLES.json]
     u6speech.py show MATCHES.json --npc N
-    u6speech.py pack TOWNS MATCHES.json --out VOLUME.hfs [--npc N]...
+    u6speech.py pack TOWNS MATCHES.json --out VOLUME.hfs [--npc N]... [--no-voices]   (with the sound effects, SFX)
 
 TOWNS is the disc: its .cue, .bin or .iso (read as it is, tools/speech/
 iso.py) or a folder its files were copied to. The ST's files are a folder
@@ -527,18 +527,23 @@ CLIP_ROUND = 256                        # a line is padded with silence to a who
 TO_SIGNED = bytes((-(b & 0x7F) if b & 0x80 else b) & 0xFF for b in range(256))   # sign and magnitude to two's complement
 
 
-def resample(line):
-    """One line of the disc's (header word and sign-and-magnitude bytes)
-    as the chip will play it: unsigned bytes at RATE, never 0."""
+def resample_exact(line):
+    """One sound of the disc's (header word and sign-and-magnitude bytes)
+    as the chip will play it: unsigned bytes at RATE, never 0, no more."""
     import subprocess
     rate = struct.unpack_from("<H", line, 0)[0]
     raw = line[2:].translate(TO_SIGNED)
     r = subprocess.run(["sox", "-q", "-t", "s8", "-r", str(rate), "-c", "1", "-",
                         "-t", "u8", "-r", f"{RATE:.3f}", "-c", "1", "-", "vol", "0.95"],
                        input=raw, capture_output=True, check=True)
-    out = r.stdout.replace(b"\0", b"\1")
-    pad = -len(out) % CLIP_ROUND
-    return out + b"\x80" * pad
+    return r.stdout.replace(b"\0", b"\1")
+
+
+def resample(line):
+    """A line of speech: resample_exact's, padded with silence to a whole
+    number of CLIP_ROUND bytes."""
+    out = resample_exact(line)
+    return out + b"\x80" * (-len(out) % CLIP_ROUND)
 
 
 def speech_file(lines, fc=FC):
@@ -554,6 +559,55 @@ def speech_file(lines, fc=FC):
     return struct.pack("<4sHHHH", b"U6SP", 1, len(lines), fc, int(round(RATE))) + table + body
 
 
+# ---- the sound effects (docs/fmtowns-audit.md, "The sound effects") ----
+#
+# SOUNDS1.DAT is one LZW item, unpacked a library; SOUNDS2.DAT a library
+# whose items are not packed. Each sound is as the speech's: a word, its
+# rate, then sign-and-magnitude bytes. They go to one file on the speech's
+# volume, SFX, made at the speech's rate. After each, SFX_TAIL bytes of
+# silence: the player stops a stream when it has copied the block that
+# reaches the end, before the last block or two are heard
+# (ninjatrackerp.s interrupt_streamsound), and what it cuts is then that.
+
+SFX_TAIL = 512
+
+
+def sfx_items(src):
+    """The two libraries' sounds as stored (None for an empty place), each
+    list cut after its last sound."""
+    one = u6conv.Library(struct.pack("<L", 4) + src.read("SOUNDS1.DAT"), "SOUNDS1.DAT").unpacked(0)
+    lists = [u6conv.Library(one, "SOUNDS1.DAT (unpacked)").items,
+             u6conv.Library(src.read("SOUNDS2.DAT"), "SOUNDS2.DAT").items]
+    out = []
+    for items in lists:
+        items = list(items)
+        while items and items[-1] is None:
+            items.pop()
+        out.append(items)
+    return out
+
+
+def sfx_file(lists, fc=FC):
+    """SFX: "U6FX", a version, how many places in each library, FC, the
+    rate in Hz; then for each place (the first library's, then the
+    second's) where its sound is in the file, how long it is (without its
+    tail of silence) and the rate it was made for on the FM Towns, as a
+    long, a long and two words (the second 0); then the sounds."""
+    from concurrent.futures import ThreadPoolExecutor
+    flat = [item for items in lists for item in items]
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        sounds = list(pool.map(lambda it: resample_exact(it) if it else b"", flat))
+    head_len = 14 + 12 * len(flat)
+    table, body = b"", b""
+    for item, sound in zip(flat, sounds):
+        rate = struct.unpack_from("<H", item, 0)[0] if item else 0
+        table += struct.pack("<LLHH", head_len + len(body) if sound else 0, len(sound), rate, 0)
+        if sound:
+            body += sound + b"\x80" * SFX_TAIL
+    head = struct.pack("<4sHHHHH", b"U6FX", 1, len(lists[0]), len(lists[1]), fc, int(round(RATE)))
+    return head + table + body, sounds
+
+
 def cmd_pack(args):
     from concurrent.futures import ThreadPoolExecutor
     import hfs
@@ -563,7 +617,7 @@ def cmd_pack(args):
     for r in data["matches"]:
         if r["match"]["status"] == "unmatched":
             continue
-        if args.npc and r["npc_id"] not in args.npc:
+        if args.no_voices or (args.npc and r["npc_id"] not in args.npc):
             continue
         by_script.setdefault(r["npc_id"], []).append(r)
     files, seconds, lines_total = [], 0.0, 0
@@ -583,11 +637,18 @@ def cmd_pack(args):
         files.append((f"S{npc:03d}", speech_file(lines)))
         seconds += sum(len(x) for _, _, x in lines) / RATE
         lines_total += len(lines)
-    files.append(("INFO", json.dumps(dict(version=1, rate=round(RATE, 1), fc=FC, scripts=len(files),
-                                          lines=lines_total)).encode("ascii")))
-    info = hfs.make(args.out, args.volume, files)
-    print(f"{args.out}: volume {args.volume}, {len(files) - 1} scripts, {lines_total} lines, "
-          f"{seconds / 60:.1f} minutes at {RATE:.1f} Hz, {info['sectors'] * 512:,} bytes")
+    scripts = len(files)
+    sfx, sounds = sfx_file(sfx_items(src))
+    files.append(("SFX", sfx))
+    files.append(("INFO", json.dumps(dict(version=1, rate=round(RATE, 1), fc=FC, scripts=scripts,
+                                          lines=lines_total, effects=sum(1 for s in sounds if s)))
+                  .encode("ascii")))
+    # (SFX and INFO first: in MAME, GS/OS reads the volume on the slot-5
+    # CFFA2 only as far as 32 MB, its 65,535 blocks; docs/fmtowns-audit.md)
+    info = hfs.make(args.out, args.volume, files, first=("SFX", "INFO"))
+    print(f"{args.out}: volume {args.volume}, {scripts} scripts, {lines_total} lines, "
+          f"{seconds / 60:.1f} minutes at {RATE:.1f} Hz; {sum(1 for s in sounds if s)} sound effects "
+          f"({len(sfx):,} bytes); {info['sectors'] * 512:,} bytes")
     return 0
 
 
@@ -640,6 +701,8 @@ def main():
     p.add_argument("--out", required=True)
     p.add_argument("--volume", default="U6SPEECH")
     p.add_argument("--npc", type=int, action="append", default=[], help="only this script's lines")
+    p.add_argument("--no-voices", action="store_true",
+                   help="the sound effects only (SFX, INFO): for a player who wants no voices")
     p.set_defaults(run=cmd_pack)
     p = sub.add_parser("show")
     p.add_argument("matches")

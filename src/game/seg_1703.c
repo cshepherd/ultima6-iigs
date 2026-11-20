@@ -8,6 +8,7 @@
 */
 #include "u6.h"
 #include "bgspeech.h"/*IIGS: the FM Towns' voices*/
+#include "soundprefs.h"/*IIGS: and the player's switch for them*/
 extern unsigned ConvScript;/*IIGS: seg_2FC1.c*/
 
 #define OP_SUP            0x81
@@ -827,7 +828,9 @@ static unsigned long C_1703_1494(int bp06) {
 		break;
 		case OP_WAIT:
 			PromptCh = 1;
+			speech_wait(1);/*IIGS: on by itself after its voice (bgspeech.h)*/
 			CON_getch();
+			speech_wait(0);/*IIGS*/
 			PromptCh = 5;
 		break;
 		case OP_SETMODE:
@@ -1090,7 +1093,7 @@ static C_1703_1D01(int objNum) {
 		return;
 	}
 	C_1703_028B();/*compute #N*/
-	if(SoundFlag)
+	if(SoundFlag && !(sound_off & SOUND_VOICES))
 		speech_begin(ConvScript);/*IIGS*/
 	Talk_PC = 0;
 	/*skip OP__FF ncpnum*/
@@ -1167,7 +1170,9 @@ static C_1703_1D01(int objNum) {
 			CON_printf(/*0AA9*/"%s\n\n", D_E732);
 			D_E79C = 0;
 		} else if(opcode == OP_WAIT) {
+			speech_wait(1);/*IIGS: on by itself after its voice (bgspeech.h)*/
 			CON_getch();
+			speech_wait(0);/*IIGS*/
 		} else if(opcode == OP_GET) {/*OP_GET c0 .. cn OP_KEY -- GET [...]*/
 			for(si = 0; (opcode = PARSE_U8) != OP_KEY; si ++)
 				D_E728[si] = opcode;

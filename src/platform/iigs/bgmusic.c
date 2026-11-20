@@ -35,6 +35,8 @@ unsigned short music_ticks[2];          /* [0]: sixtieths of a second the last t
                                          * to find already read) */
 unsigned short music_keep_running;
 unsigned long music_hold_until;
+unsigned short music_tables[MUSIC_TABLES];
+unsigned short music_tunes_quiet;
 
 unsigned short ntp_prepare(unsigned long player, unsigned long tune, unsigned short doubled);
 unsigned short ntp_call(unsigned long player, unsigned short entry, unsigned short a);
@@ -120,9 +122,18 @@ unsigned short music_init(void)
             code[places[i]] += (unsigned char)page;
         }
     }
+    /* (where its tables are, for bgsfx.c; an older file has none) */
+    for (i = 0; i < MUSIC_TABLES; i++)
+        music_tables[i] = 0;
+    n = head[1];
+    if (pf_read(fd, head, 4UL) == 4 && head[0] == 0x534E && head[1] == MUSIC_TABLES
+        && pf_read(fd, places, 2UL * MUSIC_TABLES) == 2UL * MUSIC_TABLES) {
+        for (i = 0; i < MUSIC_TABLES; i++)
+            music_tables[i] = places[i] < n ? places[i] : 0;
+    }
     pf_close(fd);
     music_state = MUSIC_READY;
-    dbg_log("music: the player (%u bytes) at $%06lx", head[1], music_player);
+    dbg_log("music: the player (%u bytes) at $%06lx", n, music_player);
     return 0;
 }
 
@@ -295,6 +306,8 @@ unsigned short music_play(unsigned short song)
 
     if (song == 13)                     /* (a musical instrument used: the ST's tune for 2) */
         song = 2;
+    if (music_tunes_quiet)
+        song = 0;
     if (song == 0 || song > 12) {
         if (!music_keep_running || music_state == MUSIC_NONE) {
             music_stop();

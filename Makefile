@@ -47,7 +47,7 @@ VOL       := ULTIMA6
 # (a volume half filled, say).
 .DELETE_ON_ERROR:
 
-.PHONY: speech speech-volume speech-test-volume test-speech music test-music all test test-host test-gsos test-game test-oracle test-data test-state test-play test-ending test-intro test-st shot run function-map release test-release release-shot clean
+.PHONY: speech speech-volume speech-test-volume sfx-volume test-speech test-sfx music test-music all test test-host test-gsos test-game test-oracle test-data test-state test-play test-ending test-intro test-st shot run function-map release test-release release-shot clean
 all: $(B)/Ultima6 $(B)/ultima6.po $(B)/sys.po
 
 # ---- the original game files ------------------------------------------------
@@ -139,7 +139,7 @@ $(B)/gen/pointer_tab.h: tools/u6/pointer.py
 # src/game is the game itself, from the MS-DOS source (tools/u6/import_pc.py);
 # src/engine and src/platform are what it stands on here.
 GAME_C    := $(wildcard src/game/*.c) $(wildcard src/engine/*.c) src/platform/iigs/video.c \
-             src/platform/iigs/dbglog.c $(MUSIC_C) src/platform/iigs/bgspeech.c $(PLATFORM_C)
+             src/platform/iigs/dbglog.c $(MUSIC_C) src/platform/iigs/bgspeech.c src/platform/iigs/bgsfx.c src/platform/iigs/soundprefs.c $(PLATFORM_C)
 GAME_ASM  := asm/gs_glue.s $(MUSIC_ASM) $(if $(filter c,$(GR)),,asm/gr_blit.s asm/objlist.s)
 GAME_DEFS := $(if $(filter c,$(GR)),-DGR_C -DOBJ_C)
 GAME_INC  := -Isrc/game -Isrc/engine -Isrc/platform/iigs -Iinclude
@@ -482,8 +482,8 @@ run: $(B)/sys.po $(B)/ultima6.po
 
 # ---- speech (the FM Towns edition's) ----------------------------------------
 
-# Nothing of this is in the game yet: these are the host tools' findings
-# (tools/speech/u6speech.py; docs/fmtowns-audit.md). FMTOWNS_SRC is the
+# The host tools' findings (tools/speech/u6speech.py; docs/fmtowns-audit.md),
+# from which the speech's volume below is made. FMTOWNS_SRC is the
 # folder with the FM Towns disc in it, its .cue and .bin (git-ignored, like
 # everything taken from it; a folder because the disc's name has spaces).
 # build/speech: the list of every line of speech, both editions'
@@ -514,10 +514,14 @@ $(B)/speech/speech-matches.json: $(B)/speech/towns-dialogue.json $(B)/speech/st-
 speech: $(B)/speech/speech-matches.json
 
 # The speech's volume, U6SPEECH: an HFS volume (GS/OS reads it through its
-# HFS FST) with a file of each speaking script's lines at 11,001 Hz
-# (tools/speech/u6speech.py pack, tools/speech/hfs.py), for a disk of its
-# own beside the game's. The game finds it by name; without it, it is
-# silent as before. The test's is the same for six characters only.
+# HFS FST) with a file of each speaking script's lines at 11,001 Hz, and
+# SFX, the FM Towns' sound effects at that rate (tools/speech/u6speech.py
+# pack, tools/speech/hfs.py), for a disk of its own beside the game's. The
+# game finds it by name; without it, it is silent as before. The test's is
+# the same for six characters only (and all the effects). U6SPEECH-SFX is
+# the effects alone, about 1 MB, for a player who wants no voices: the same
+# volume name, used instead of the whole (or, the same, delete or move the
+# whole volume's Snnn files; keep SFX and INFO).
 SPEECH_PACK := tools/speech/hfs.py $(SPEECH_TOOLS)
 SPEECH_TEST_NPCS := 5 19 32 54 92 105
 
@@ -527,14 +531,24 @@ $(B)/speech/U6SPEECH.hdv: $(B)/speech/speech-matches.json $(SPEECH_PACK)
 $(B)/speech/U6SPEECH-TEST.hdv: $(B)/speech/speech-matches.json $(SPEECH_PACK)
 	$(PY) tools/speech/u6speech.py pack "$(FMTOWNS_SRC)" $< --out $@ $(SPEECH_TEST_NPCS:%=--npc %)
 
+$(B)/speech/U6SPEECH-SFX.hdv: $(B)/speech/speech-matches.json $(SPEECH_PACK)
+	$(PY) tools/speech/u6speech.py pack "$(FMTOWNS_SRC)" $< --out $@ --no-voices
+
 speech-volume: $(B)/speech/U6SPEECH.hdv
 speech-test-volume: $(B)/speech/U6SPEECH-TEST.hdv
+sfx-volume: $(B)/speech/U6SPEECH-SFX.hdv
 
 # Two conversations in the game on the emulated IIGS, heard (tests/speech/
 # game_speech.py): Lord British's greeting must be what the machine plays,
 # and talk32's lines one after another, none over another.
 test-speech: $(B)/speech/U6SPEECH-TEST.hdv $(B)/gsos/slot5.rtc $(B)/sys.po $(B)/ultima6.po
 	$(PY) tests/speech/game_speech.py --build $(B)
+
+# The sound effects in the game, heard (tests/speech/game_sfx.py): a spell's
+# words and casting, a clock's ticks, a fountain looping past its length;
+# the player's switches (Open-Apple-N, -S, -V) and the effects-only volume.
+test-sfx: $(B)/speech/U6SPEECH-TEST.hdv $(B)/speech/U6SPEECH-SFX.hdv $(B)/gsos/slot5.rtc $(B)/sys.po $(B)/ultima6.po
+	$(PY) tests/speech/game_sfx.py --build $(B)
 
 # ---- GS/OS probe ------------------------------------------------------------
 

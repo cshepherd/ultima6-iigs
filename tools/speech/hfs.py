@@ -145,9 +145,10 @@ def key_parts(rec):
     return parent, rec[7:7 + n].decode("mac_roman")
 
 
-def make(path, volume, files, when=None):
+def make(path, volume, files, when=None, first=()):
     """files: [(name, bytes)] for the root folder. The volume is as large
-    as they need."""
+    as they need. first: names whose bytes go nearest the volume's start,
+    in that order (the rest after, by name)."""
     when = mac_time(when if when is not None else 0x60000000 - MAC_EPOCH)
     files = sorted(files, key=lambda f: name_key(f[0]))
     if len({name_key(n) for n, _ in files}) != len(files):
@@ -173,10 +174,13 @@ def make(path, volume, files, when=None):
     at = 0
     ext_at, at = at, at + ext_blocks
     cat_at, at = at, at + cat_blocks
-    file_at = []
-    for n in lengths:
-        file_at.append(at)
-        at += n
+    file_at = [0] * len(files)
+    leading = [name_key(n) for n in first]
+    order = sorted(range(len(files)), key=lambda k: (leading.index(name_key(files[k][0]))
+                                                     if name_key(files[k][0]) in leading else len(leading), k))
+    for k in order:
+        file_at[k] = at
+        at += lengths[k]
     used = at
     # the catalog
     records = []

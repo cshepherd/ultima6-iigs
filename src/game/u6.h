@@ -392,6 +392,10 @@ extern int D_01CE;/*gr card type*/
 /*01D0*/extern unsigned char MouseOn;
 
 extern int D_0338;
+/*IIGS: the FM Towns' sound effects (music.c)*/
+extern int MUS_Spell;
+extern int MUS_Ambient;
+extern MUS_Switch(int which);/*IIGS: Open-Apple-N, -S, -V (soundprefs.h)*/
 /*033A*/extern unsigned char StatusDirty;
 /*033B*/extern unsigned char PromptFlag;
 /*033C*/extern unsigned char CyclopsFlag;

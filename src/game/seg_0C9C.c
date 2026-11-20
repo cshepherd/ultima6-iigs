@@ -9,6 +9,7 @@
 #include <stdarg.h>/*IIGS: for CON_printf*/
 #include "u6.h"
 #include "gamefile.h"/*IIGS*/
+#include "bgspeech.h"/*IIGS: a conversation's pauses (speech_wait)*/
 
 /*0492*/unsigned char SelectMode = 0;
 /*0493*/char AimX = 0;
@@ -1710,9 +1711,11 @@ to be pressed*/
 			bp_02 = (D_04DF->_h + D_04DF->_y0) - 1;
 			D_04AF = 0;
 			PromptCh = 1;
+			speech_wait(1);/*IIGS: in a conversation, on by itself after its voice (bgspeech.h)*/
 			do
 				di = CON_getch();
 			while(di != ' ' && di != '\r' && di != 27 && di != CMD_8F);
+			speech_wait(0);/*IIGS*/
 			PromptCh = 5;
 			D_04AF = 1;
 			D_2FFE = 0;
@@ -1842,7 +1845,9 @@ C_0C9C_32F8(unsigned char far *bp06) {
 		case '*':
 			CON_putch0(-1);
 			PromptCh = 1;
+			speech_wait(1);/*IIGS: in a conversation, on by itself after its voice (bgspeech.h)*/
 			CON_getch();
+			speech_wait(0);/*IIGS*/
 			PromptCh = 5;
 		return;
 		case '&': D_04A3 = !D_04A3; return;

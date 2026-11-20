@@ -168,23 +168,25 @@ def profile_report(r, syms, most):
         print(f"{count:6d} {100 * count / max(total, 1):5.1f}%  {name}")
 
 
-def cadius(*args, cwd=None):
+def cadius(*args, cwd=None, missing_ok=False):
     if args[0] == "ADDFILE" and os.path.getsize(args[3]) >= 512 \
             and not any(open(args[3], "rb").read(512)):
         # (tools/cadius_strict.sh says why)
         sys.exit(f"run_game: {args[3]} starts with 512 zero bytes: GS/OS would misread its empty blocks")
     r = subprocess.run(["cadius", *args, "--quiet"], capture_output=True, text=True, cwd=cwd)
+    if missing_ok and "Can't get file from Image" in r.stdout:
+        return                          # (it was not there: nothing to delete)
     if r.returncode or "Error :" in r.stdout:
         sys.exit(f"run_game: cadius {' '.join(args[:1])} failed:\n" + (r.stdout + r.stderr)[-1500:])
 
 
 def replace_savegame(volume, folder, work):
     """The files of folder in place of the volume's SAVEGAME files of the
-    same names."""
+    same names (or beside them: SOUNDPREFS, which only a player makes)."""
     for name in sorted(os.listdir(folder)):
         staged = os.path.join(work, name + "#060000")
         shutil.copyfile(os.path.join(folder, name), staged)
-        cadius("DELETEFILE", volume, f"/ULTIMA6/DATA/SAVEGAME/{name}")
+        cadius("DELETEFILE", volume, f"/ULTIMA6/DATA/SAVEGAME/{name}", missing_ok=True)
         cadius("ADDFILE", volume, "/ULTIMA6/DATA/SAVEGAME/", staged)
 
 
@@ -274,10 +276,17 @@ def main():
     ap.add_argument("--trace", action="append", default=[], metavar="NAME",
                     help="a 16-bit variable: every frame at which it changed, and to what")
     ap.add_argument("--speech", metavar="VOLUME.hdv",
-                    help="the speech's HFS volume as a third disk (on a CFFA2 in slot 5)")
+                    help="the speech's HFS volume as a third disk (on a card in slot 5)")
+    ap.add_argument("--speech-card", default="cffa2", choices=("cffa2", "scsi", "hsscsi"),
+                    help="slot 5's card for it: the CFFA2 (GS/OS reads only 32 MB of a volume there); "
+                         "MAME's SCSI cards give GS/OS no disk (scsi: it does not start; hsscsi: no "
+                         "device, with or without Apple's SCSI drivers)")
     ap.add_argument("--music", action="store_true",
                     help="have the music played (a run with a test file is silent otherwise: "
                          "src/engine/main.c TEST_MUSIC)")
+    ap.add_argument("--quiet-tunes", action="store_true",
+                    help="with --music: every song the silent tune, the player running for the sound "
+                         "effects alone (src/engine/main.c TEST_QUIET)")
     ap.add_argument("--expect-screen", metavar="SCREEN.raw")
     ap.add_argument("--window", default="8,8,168,168", metavar="X0,Y0,X1,Y1")
     ap.add_argument("--state", metavar="OUT.json")
@@ -401,7 +410,8 @@ def main():
         import keys as key_script
         steps = key_script.parse_mouse(args.mouse_script)
     if args.seed or args.stage or codes or steps or args.fail_write or args.music:
-        add_test_file(vol, args.seed, args.stage | (0x8000 if args.music else 0), codes, work, steps,
+        add_test_file(vol, args.seed, args.stage | (0x8000 if args.music else 0)
+                      | (0x4000 if args.music and args.quiet_tunes else 0), codes, work, steps,
                       args.fail_write)
     try:
         r = mamerun.run(args.image, [(rel("u6_state"), DONE if args.quit else at_state)],
@@ -412,7 +422,7 @@ def main():
                                   "tested": (rel("u6_state"), TESTED)}, inputs=inputs,
                         traces=[("state", rel("u6_state")), ("error", rel("u6_error"))]
                         + [("t_" + name, rel(name)) for name in args.trace], wav=args.wav,
-                        image3=args.speech,
+                        image3=args.speech, card3=args.speech_card,
                         bram_in=os.path.join(args.build, "gsos", "slot5.rtc") if args.speech else None,
                         find=(syms["gs_sig"] & 0xFFFF, SIG), card="cffa2", image2=vol,
                         profile=bool(args.profile), ramsize=args.ram, zip=args.zip,

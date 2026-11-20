@@ -1798,6 +1798,13 @@ int so_tile, so_x, so_y;
 		objNum >= 0;
 		objNum = NextArea()
 	) {
+		/*ambiant sound*/
+		/*IIGS: here, before the assembly's shortcut below (a clock or a
+		fountain may be an object it takes), and only with the FM Towns'
+		sound effects (music.c): the distance is worked out for the few
+		kinds that sound*/
+		if(MUS_Ambient)
+			MUS_043B_obj(objNum);
 #ifndef OBJ_C
 		if(obj_plain(objNum)) {
 			C_1184_35EA(so_tile, 0, so_x, so_y);
@@ -1813,10 +1820,8 @@ int so_tile, so_x, so_y;
 		/*bard*/
 		if(objTyp == OBJ_188)
 			hasMusic = 1;
-		/*ambiant sound*/
-		/*IIGS: (MUS_043B(objTyp, COMBAT_getCathesus(objNum, MapX, MapY));
-		MUS_043B does nothing, on the ST as here (music.c), and the distance
-		was worked out for every object in view at every redraw)*/
+		/*ambiant sound: MUS_043B(objTyp, COMBAT_getCathesus(objNum, MapX, MapY))*/
+		/*IIGS: above, at the loop's head*/
 		/* */
 		if(IsInvisible(objNum) && (objNum >= 0x100 || !IsPlrControl(objNum)))
 			continue;

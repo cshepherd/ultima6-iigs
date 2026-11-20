@@ -159,7 +159,9 @@ Constraints carried over:
   (`tests/gsos/bram_main.c` calls WriteBParam, so the checksum is the
   ROM's; no guess at its algorithm matched); `bram_in=` gives it to a
   run. MAME then names drives in slot order: slot 5's are hard1 and
-  hard2, slot 7's hard3 and hard4.
+  hard2, slot 7's hard3 and hard4. GS/OS reads such a volume only as far as
+  32 MB (65,535 blocks) there: a file past that comes back as something
+  else (`docs/fmtowns-audit.md`, "The speech's volume").
 - The bridge uses fixed `/tmp` paths: one bridged MAME at a time.
 - When a GS/OS startup program quits, GS/OS shows its program launcher
   rather than starting it again.

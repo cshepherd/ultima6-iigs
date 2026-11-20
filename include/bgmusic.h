@@ -35,6 +35,23 @@ void music_shutdown(void);              /* stop, and give the player's memory ba
 extern unsigned short music_keep_running;
 extern unsigned long music_hold_until;
 extern unsigned long music_player;      /* where the player is */
+
+/* Where some of the player's tables are, from its start (the file has them:
+ * tools/music/ntpreloc.py; all 0 if it does not). The first a byte for each
+ * oscillator (10 while it clocks a stream), the others a word for each
+ * stream, by its first oscillator: where it reads next (low word, high
+ * word), and where it ends. For the sound effects (bgsfx.c). */
+#define MUSIC_TABLES      5
+#define MUSIC_T_JOB       0
+#define MUSIC_T_PTR       1
+#define MUSIC_T_PTR_HI    2
+#define MUSIC_T_END       3
+#define MUSIC_T_END_HI    4
+extern unsigned short music_tables[MUSIC_TABLES];
+
+/* For a test that listens to the sound effects: every song is the silent
+ * tune (the player runs, for them, and nothing else is heard). */
+extern unsigned short music_tunes_quiet;
 #define MUSIC_SILENCE 14                /* music_song while the silent tune plays */
 
 #define MUSIC_NONE    0                 /* no player */

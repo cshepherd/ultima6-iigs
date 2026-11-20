@@ -1110,7 +1110,7 @@ static /*C_2337_1D20*/__DoHit(int objNum, int si/*bp08*/, int hitPts) {
 	if(IsMonster_SF(objCls)) {
 		bp_04 = C_2337_1A99(si, 1);
 		if(bp_04 >= 0) {
-			MUS_0065(12, 0);
+			MUS_0065(997, 0);/*IIGS: the FM Towns' ($2A2E3); the MS-DOS game's 12*/
 			CON_printf(StolenMsg, GetObjectString(si));
 			PromptFlag = 1;
 			DeleteObj(bp_04);

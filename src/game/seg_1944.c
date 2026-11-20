@@ -1008,6 +1008,7 @@ C_1944_12FC(int spellnum, int projTile, int range, int objOrNpc, int aFlag) {
 		CON_printf((char *)GetObjectString(Selection.obj));
 		CON_printf(/*14A6*/"\n");
 	}
+	MUS_0065(999, MUS_Spell);/*IIGS: the FM Towns' words and casting (music.c)*/
 	MagicalHalo(Party[Active], 0);
 	if(Selection.x != -1 && Selection.y != -1)
 		bp_0e = COMBAT_Missile(di, &Selection.x, &Selection.y, range, projTile);
@@ -1354,6 +1355,7 @@ static C_1944_1DF4(int spellnum, int bp0a, int bp08, int aFlag) {
 		CON_printf((char *)GetObjectString(Selection.obj));
 		CON_printf(/*14A6*/"\n");
 	}
+	MUS_0065(999, MUS_Spell);/*IIGS: the FM Towns' words and casting (music.c)*/
 	MagicalHalo(Party[Active], 0);
 	if(Selection.obj == -1) {
 		goto C_22A9;/*TODO*/
@@ -1570,6 +1572,7 @@ static C_1944_256A(int spellNum, int bp0a, int bp08, int aFlag) {
 		CON_getch();
 	}
 	CON_printf(/*14A6*/"\n");
+	MUS_0065(999, MUS_Spell);/*IIGS: the FM Towns' words and casting (music.c)*/
 	MagicalHalo(Party[Active], 0);
 	if(Selection.x == -1 || Selection.y == -1) {
 		CON_printf(/*14BA*/"\n%s\n", D_0DDC[2]);
@@ -1623,6 +1626,7 @@ static C_1944_27AF(int spellnum, int bp08, int aFlag) {
 		CON_getch();
 	}
 	CON_printf(/*14A6*/"\n");
+	MUS_0065(999, MUS_Spell);/*IIGS: the FM Towns' words and casting (music.c)*/
 	MagicalHalo(Party[Active], 0);
 	if(Selection.x == -1 || Selection.y == -1) {
 		CON_printf(/*14BA*/"\n%s\n", D_0DDC[2]);
@@ -1673,6 +1677,7 @@ static C_1944_2A15(int spellnum) {
 	register int objNum, x;
 	int y, bp_04, bp_02;
 
+	MUS_0065(999, MUS_Spell);/*IIGS: the FM Towns' words and casting (music.c)*/
 	MagicalHalo(Party[Active], 0);
 	bp_04 = Party[Active];
 	for(x = MapX - 7; x <= MapX + 7; x ++) {
@@ -1723,6 +1728,7 @@ static C_1944_2BFD(int spellNum, int bp06) {
 	int si, di;
 	int bp_08, bp_06, bp_04, bp_02;
 
+	MUS_0065(999, MUS_Spell);/*IIGS: the FM Towns' words and casting (music.c)*/
 	di = OSI_rand(0, 15);
 	if(di <= 3)
 		bp_08 = OBJ_173;
@@ -1778,6 +1784,7 @@ static C_1944_2DA7(int aFlag) {
 		MouseMode = 1;
 		CON_getch();
 	}
+	MUS_0065(999, MUS_Spell);/*IIGS: the FM Towns' words and casting (music.c)*/
 	if(Selection.obj == -1 || Selection.x == -1 || Selection.y == -1) {
 		CON_printf(/*14B6*/"%s\n", D_0DDC[5]);
 	} else {
@@ -1845,6 +1852,7 @@ static C_1944_305A() {
 	CON_printf(/*15FE*/"To phase ");
 	CON_gets(bp_06, 4);
 	CON_printf(/*14A6*/"\n");
+	MUS_0065(999, MUS_Spell);/*IIGS: the FM Towns' words and casting (music.c)*/
 	MagicalHalo(Party[Active], 0);
 	phase = C_27A1_0205(bp_06, 0);
 	if(
@@ -1864,6 +1872,7 @@ static C_1944_305A() {
 C_1944_310C(int spellNum) {
 	int si;
 
+	MUS_0065(999, MUS_Spell);/*IIGS: the FM Towns' words and casting (music.c)*/
 	C_1944_0085(MK_CIRCLE(spellNum));
 	MagicalHalo(Party[Active], 0);
 	D_05E8 = 1;
@@ -1904,6 +1913,7 @@ static C_1944_3175(int aFlag) {
 		CON_printf((char *)GetObjectString(Selection.obj));
 		CON_printf(/*14A6*/"\n");
 	}
+	MUS_0065(999, MUS_Spell);/*IIGS: the FM Towns' words and casting (music.c)*/
 	MagicalHalo(Party[Active], 0);
 	if(Selection.x != -1 && Selection.y != -1)
 		bp_0e = COMBAT_Missile(si, &Selection.x, &Selection.y, 8, TIL_18B);
@@ -1974,6 +1984,7 @@ static C_1944_34CF(int spellNum) {
 	int si, di;
 	int bp_06, bp_04, bp_02;
 
+	MUS_0065(999, MUS_Spell);/*IIGS: the FM Towns' words and casting (music.c)*/
 	C_1944_0085(MK_CIRCLE(spellNum));
 	MagicalHalo(Party[Active], 0);
 	for(bp_06 = 0; bp_06 < 8; bp_06 ++) {
@@ -2009,6 +2020,7 @@ static C_1944_35EC(int aFlag) {
 	}
 	CON_printf(/*14A6*/"\n");
 	bp_08 = Party[Active];
+	MUS_0065(999, MUS_Spell);/*IIGS: the FM Towns' words and casting (music.c)*/
 	MagicalHalo(bp_08, 0);
 	if(Selection.x == -1 || Selection.y == -1) {
 		CON_printf(/*14BA*/"\n%s\n", D_0DDC[2]);
@@ -2051,6 +2063,7 @@ static C_1944_3750(int objNum) {
 		MouseMode = 1;
 		CON_getch();
 	}
+	MUS_0065(999, MUS_Spell);/*IIGS: the FM Towns' words and casting (music.c)*/
 	if(Selection.obj == -1) {
 		CON_printf(/*14B6*/"%s\n", D_0DDC[5]);
 	} else {
@@ -2115,6 +2128,7 @@ C_1944_39A1(int x, int y, int aFlag) {
 	numTile = 0;
 	di = 0;
 	if(aFlag) {
+		MUS_0065(999, MUS_Spell);/*IIGS: the FM Towns' words and casting (music.c)*/
 		C_1944_0085(6);
 		MagicalHalo(Party[Active], 0);
 	}
@@ -2164,6 +2178,7 @@ static C_1944_3B2D() {
 	int si, di;
 	int bp_04, bp_02;
 
+	MUS_0065(999, MUS_Spell);/*IIGS: the FM Towns' words and casting (music.c)*/
 	MagicalHalo(Party[Active], 0);
 	ShakeScreen(20, 3);
 	for(di = MapX - 5; di <= MapX + 5; di ++) {
@@ -2193,6 +2208,7 @@ static C_1944_3C30(int aFlag) {
 		CON_getch();
 	}
 	CON_printf(/*14A6*/"\n");
+	MUS_0065(999, MUS_Spell);/*IIGS: the FM Towns' words and casting (music.c)*/
 	MagicalHalo(Party[Active], 0);
 	si = GetType(Selection.obj);
 	if(Selection.obj == -1 || (si != OBJ_153 && si != OBJ_162 && si != OBJ_155 && si != OBJ_154)) {
@@ -2216,6 +2232,7 @@ static C_1944_3D0F(int aFlag) {
 		CON_getch();
 	}
 	CON_printf(/*14A6*/"\n");
+	MUS_0065(999, MUS_Spell);/*IIGS: the FM Towns' words and casting (music.c)*/
 	MagicalHalo(Party[Active], 0);
 	if(Selection.x == -1 || Selection.y == -1) {
 		CON_printf(/*14BA*/"\n%s\n", D_0DDC[2]);
@@ -2239,6 +2256,7 @@ static C_1944_3DB8(int spellNum, int bp08, int aFlag) {
 		CON_getch();
 	}
 	CON_printf(/*14A6*/"\n");
+	MUS_0065(999, MUS_Spell);/*IIGS: the FM Towns' words and casting (music.c)*/
 	MagicalHalo(Party[Active], 0);
 	if(
 		Selection.x == -1 || Selection.y == -1 ||
@@ -2277,6 +2295,7 @@ C_1944_3F6C() {
 	int hasHit;
 
 	hasHit = 0;
+	MUS_0065(999, MUS_Spell);/*IIGS: the FM Towns' words and casting (music.c)*/
 	MagicalHalo(Party[Active], 0);
 	for(objNum = 0; objNum < 0x100; objNum ++) {
 		if(
@@ -2330,6 +2349,7 @@ C_1944_3F6C() {
 static C_1944_4260() {
 	int si;
 
+	MUS_0065(999, MUS_Spell);/*IIGS: the FM Towns' words and casting (music.c)*/
 	si = Party[Active];
 	if(!IsInvisible(si)) {
 		SetInvisible(si);
@@ -2367,9 +2387,13 @@ C_1944_42AC() {
 
 /*"wind change"*/
 C_1944_435B() {
+	int ch;
+
 	CON_printf(/*15EA*/"Direction-");
 	MouseMode = 0;
-	if(CON_getch() != CMD_80)
+	ch = CON_getch();
+	MUS_0065(999, MUS_Spell);/*IIGS: the FM Towns' words and casting (music.c)*/
+	if(ch != CMD_80)
 		CON_printf(/*1661*/"nowhere.\n");
 	else
 		CON_printf(/*155D + 16h*/"%s.\n", DirNames[AdvanceDir]);
@@ -2391,6 +2415,7 @@ C_1944_43A3() {
 }
 
 C_1944_43D5(int spellNum, int aFlag) {
+	MUS_Spell = spellNum;/*IIGS: (music.c)*/
 	CON_printf(/*14A6*/"\n");
 	switch(spellNum) {
 		case SPELL_04:/*"douse"*/ C_1944_12FC(spellNum, TIL_18B, 8, -1, aFlag); break;
@@ -2400,15 +2425,25 @@ C_1944_43D5(int spellNum, int aFlag) {
 		case SPELL_58:/*"replicate"*/ C_1944_12FC(spellNum, TIL_17F, 8, -1, aFlag); break;
 		case SPELL_08:/*"ignite"*/ C_1944_12FC(spellNum, TIL_18D, 8, -1, aFlag); break;
 		case SPELL_32:/*"disable"*/ C_1944_1DF4(spellNum, 8, 1, aFlag); break;
-		case SPELL_75:/*"resurrect"*/ C_1944_1C51(aFlag); break;
+		case SPELL_75:/*"resurrect"*/ MUS_0065(999, MUS_Spell);/*IIGS: the FM Towns' words and casting (music.c)*/ C_1944_1C51(aFlag); break;
 		case SPELL_09:/*"light"*/
+			MUS_0065(999, MUS_Spell);/*IIGS: the FM Towns' words and casting (music.c)*/
 			MagicalHalo(Party[Active], 0);
 			C_1944_0085(MK_CIRCLE(spellNum));
 			SpellFx[0] = 100;
 			C_0A33_1355(0);
 		break;
 		case SPELL_07:/*"help"?*/
+			MUS_0065(999, MUS_Spell);/*IIGS: the FM Towns' words and casting (music.c)*/
 			C_1944_0085(MK_CIRCLE(spellNum));
+			/*IIGS: and as the FM Towns does it ($38F11), the music
+			stopped and the sound of the party raised before the
+			castle (C_101C_0ACC no longer has it): only with the sound
+			effects, the music being otherwise the ST's*/
+			if(SoundFlag && MUS_Ambient) {
+				MUS_091A(0);
+				MUS_0065(21, 0);
+			}
 			C_101C_0ACC();
 		break;
 		case SPELL_01:/*"detect magic"*/
@@ -2417,9 +2452,9 @@ C_1944_43D5(int spellNum, int aFlag) {
 		case SPELL_17:/*"unlock magic"*/
 		case SPELL_18:/*"untrap"*/
 		case SPELL_24:/*"lock"*/ C_1944_1DF4(spellNum, 8, -1, aFlag); break;
-		case SPELL_76:/*"slime"*/ C_1944_22F4(); break;
-		case SPELL_00:/*"create food"*/ C_1944_2B9A(spellNum); break;
-		case SPELL_13:/*"reappear"*/ C_1944_23F2(aFlag); break;
+		case SPELL_76:/*"slime"*/ MUS_0065(999, MUS_Spell);/*IIGS: the FM Towns' words and casting (music.c)*/ C_1944_22F4(); break;
+		case SPELL_00:/*"create food"*/ MUS_0065(999, MUS_Spell); C_1944_2B9A(spellNum); break;
+		case SPELL_13:/*"reappear"*/ MUS_0065(999, MUS_Spell); C_1944_23F2(aFlag); break;
 		case SPELL_14:/*"sleep"*/ C_1944_12FC(spellNum, TIL_17D, 8, 1, aFlag); break;
 		case SPELL_11:/*"magic arrow"*/ C_1944_12FC(spellNum, TIL_236, 8, 1, aFlag); break;
 		case SPELL_22:/*"fireball"*/ C_1944_12FC(spellNum, TIL_17E, 8, 1, aFlag); break;
@@ -2427,6 +2462,7 @@ C_1944_43D5(int spellNum, int aFlag) {
 		case SPELL_60:/*"chain bolt"*/ C_1944_12FC(spellNum, TIL_188, 8, 1, aFlag); break;
 		case SPELL_15:/*"telekinesis"*/ C_1944_2DA7(aFlag); break;
 		case SPELL_10:/*"infravision"*/
+			MUS_0065(999, MUS_Spell);/*IIGS: the FM Towns' words and casting (music.c)*/
 			MagicalHalo(Party[Active], 0);
 			C_1944_0085(MK_CIRCLE(spellNum));
 			SpellFx[1] = 20;
@@ -2446,12 +2482,14 @@ C_1944_43D5(int spellNum, int aFlag) {
 		case SPELL_63:/*"fear"*/ C_1944_2A15(spellNum); break;
 		case SPELL_12:/*"poison"*/ C_1944_12FC(spellNum, TIL_17C, 8, 1, aFlag); break;
 		case SPELL_23:/*"great light"*/
+			MUS_0065(999, MUS_Spell);/*IIGS: the FM Towns' words and casting (music.c)*/
 			MagicalHalo(Party[Active], 0);
 			C_1944_0085(MK_CIRCLE(spellNum));
 			SpellFx[0] = 255;
 			C_0A33_1355(0);
 		break;
 		case SPELL_27:/*"peer"*/
+			MUS_0065(999, MUS_Spell);/*IIGS: the FM Towns' words and casting (music.c)*/
 			MagicalHalo(Party[Active], 0);
 			C_1944_0085(MK_CIRCLE(spellNum));
 			C_27A1_319F(0);
@@ -2460,6 +2498,7 @@ C_1944_43D5(int spellNum, int aFlag) {
 		case SPELL_33:/*"fire field"*/ C_1944_27AF(spellNum, TIL_17E, aFlag); break;
 		case SPELL_37:/*"poison field"*/ C_1944_27AF(spellNum, TIL_17C, aFlag); break;
 		case SPELL_35:/*"locate"*/
+			MUS_0065(999, MUS_Spell);/*IIGS: the FM Towns' words and casting (music.c)*/
 			MagicalHalo(Party[Active], 0);
 			C_1944_0085(MK_CIRCLE(spellNum));
 			C_1944_42AC();
@@ -2489,6 +2528,7 @@ C_1944_43D5(int spellNum, int aFlag) {
 		case SPELL_71:/*"death wind"*/ C_1944_3DB8(spellNum, TIL_18C, aFlag); break;
 		case SPELL_59:/*"web"*/ C_1944_35EC(aFlag); break;
 		case SPELL_56:/*"negate magic"*/
+			MUS_0065(999, MUS_Spell);/*IIGS: the FM Towns' words and casting (music.c)*/
 			MagicalHalo(Party[Active], 0);
 			C_1944_0085(MK_CIRCLE(spellNum));
 			SpellFx[13] = 20;
@@ -2497,11 +2537,13 @@ C_1944_43D5(int spellNum, int aFlag) {
 		case SPELL_69:/*"wizard eye"*/ C_1944_39A1(MapX, MapY, 1); break;
 		case SPELL_64:/*"gate travel"*/ C_1944_305A(); break;
 		case SPELL_78:/*"time stop"*/
+			MUS_0065(999, MUS_Spell);/*IIGS: the FM Towns' words and casting (music.c)*/
 			MagicalHalo(Party[Active], 0);
 			C_1944_0085(MK_CIRCLE(spellNum));
 			SpellFx[14] = 10;
 		break;
 		case SPELL_72:/*"eclipse"*/
+			MUS_0065(999, MUS_Spell);/*IIGS: the FM Towns' words and casting (music.c)*/
 			MagicalHalo(Party[Active], 0);
 			C_1944_0085(MK_CIRCLE(spellNum));
 			SpellFx[15] = 20;
@@ -2512,6 +2554,7 @@ C_1944_43D5(int spellNum, int aFlag) {
 		case SPELL_80:/*some invisibility?*/ C_1944_4260(); break;
 		case SPELL_48:/*"seance"*/ C_1944_3C30(aFlag); break;
 		case SPELL_70:/*"armageddon"*/
+			MUS_0065(999, MUS_Spell);/*IIGS: the FM Towns' words and casting (music.c)*/
 			C_1944_0085(MK_CIRCLE(spellNum));
 			C_1944_43A3();
 		break;

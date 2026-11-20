@@ -2085,6 +2085,16 @@ static C_1E0F_4AFA() {
 	C_2FC1_19A1();
 	OSI_delay(30);
 	CON_printf(D_356A_0354);
+	/*IIGS: as the FM Towns does it ($46B44): "Kal Lor" said, the sound of
+	the party raised, and a moment's wait (music.c; nothing without the
+	sound effects)*/
+	if(SoundFlag && MUS_Ambient) {
+		int i;
+		MUS_0065(999, 7);
+		MUS_0065(21, 0);
+		for(i = 0; i < 20; i ++)
+			PaletteAnimation();
+	}
 	C_101C_0ACC();
 }
 

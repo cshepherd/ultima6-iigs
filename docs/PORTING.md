@@ -28,7 +28,7 @@ four others not at all.
 | `seg_0A33.c`, `seg_0C9C.c` | game loop and time; console, status display, input, load/save | changed where the ST differs or files are read |
 | `seg_155D.c` .. `seg_3200.c`, `seg_3522.c`, `seg_356A.c` | status pages, talk, spells, NPCs, combat, use, eggs, effects, camping, tables | the MS-DOS source nearly as it is |
 | `seg_0903.c` | start-up | rewritten: `GameMain` follows the ST's `main` |
-| `music.c`, `disk.c` | in place of `seg_2F1A.c`, `seg_32C3.c` | the songs chosen as the ST chooses them and played by `bgmusic.c` ("Music", below), no sound effects; no floppy prompts |
+| `music.c`, `disk.c` | in place of `seg_2F1A.c`, `seg_32C3.c` | the songs chosen as the ST chooses them and played by `bgmusic.c` ("Music", below); the FM Towns edition's sound effects where it plays them, by `bgsfx.c`, when their volume is there (`docs/fmtowns-audit.md`); no floppy prompts |
 | `bss.c` | in place of `BSS.ASM` | the globals, as C |
 | `osi.c`, `gamefile.c` | IIGS only | files and random numbers; the ST's file records |
 | `u6.h` | the game's header | adapted (see its first comment) |
@@ -239,7 +239,10 @@ real, and the ST has no counterpart to compare with.
 (ASCII, or $100 and a scan code), and `src/engine/kbd.c` makes them from
 Event Manager key events. This keyboard has no function keys and no
 Alt: Open-Apple with a digit is F1 to F10 (a party member's pack, the
-party), Open-Apple with a letter is Alt with it. The quit prompt is the
+party), Open-Apple with a letter is Alt with it. Three Alt letters
+neither original uses are the port's: N, S and V switch the music, the
+sound effects and the voices (M and B, the obvious ones, are already the
+mouse's move and combat). The quit prompt is the
 one text that is neither original's: the ST asks "Exit Game (Y)es,(N)o
 or (R)eboot?" and resets the machine on R; here it is "Exit Game (Y)es
 or (N)o?", and Y goes back to the system that started the game.
@@ -664,7 +667,8 @@ of colour 0 on every line that uses it.
 ## Music
 
 The game, the introduction and the ending play their music, if the
-volume has it; there are no sound effects.
+volume has it. The game's sound effects are the FM Towns edition's, on
+the speech's volume (`docs/fmtowns-audit.md`, "The sound effects").
 
 The tunes come from MIDI files of the game's twelve tunes (`u6midi`, not in
 the repository: somebody's arrangement for General MIDI of what the game
@@ -785,6 +789,11 @@ to 19, the player's clock is 31, and 20 to 30 are free. Sounds short
 enough can also lie in the reserve whole, and be started with no
 streaming at all.
 
+Taken so far: the FM Towns voices, $C000 and oscillators 24-26
+(`bgspeech.c`); its sound effects, $C200 and 27-29 for a sound once,
+$C400 and 20-22 for a looped one (`bgsfx.c`). Left: $C600 up, and 23 and
+30.
+
 ### Made instruments
 
 Without a SoundFont (`make MUSIC_SF2= music`) the instruments are made
@@ -846,7 +855,12 @@ them:
 
 On the surface the game draws one of four each time it picks: after a
 talk, a book, a moongate, a fight, a rest. Control-Z turns the music off
-and on, as it always did. The introduction's menu plays any of the twelve
+and on, as it always did. Open-Apple-N turns the music alone off and on
+(and -S the sound effects, -V the voices: `src/game/music.c` MUS_Switch,
+kept in DATA/SAVEGAME/SOUNDPREFS, `src/platform/iigs/soundprefs.c`); off,
+the silent tune plays in its place, as the voices and effects need the
+player running. Not the introduction's or the ending's music, which are
+programs of their own. The introduction's menu plays any of the twelve
 at a key: 1 to 9, then 0, minus and equals (the ST's menu does). The places in the introduction and the ending are the ST
 programs' (`decomp/U.c`, `decomp/END.c` in the decompilation:
 `MUS_091A_playSong`).
@@ -902,8 +916,9 @@ What was found on the way:
   for then goes to the firmware, which knows nothing of it. So every
   oscillator is halted first and the chip's interrupt register read
   until none is waiting, with interrupts off, before the player's stop
-  is called (`asm/bgmusic.s`). That halts all 32: when sound effects
-  have oscillators of their own, it will have to leave them alone.
+  is called (`asm/bgmusic.s`). That halts all 32, the voices' and the
+  sound effects' too: a change of tune cuts a sound off, and a looped
+  one is started again (`bgsfx.c`, by `music_changes`).
 - A tune of more than 64 KB (the Theme) lies across two banks, which the
   player does not mind, but it has to be read in pieces that end at the
   bank's end: fcc's pointer arithmetic does not carry into the bank byte.
@@ -922,10 +937,10 @@ What was found on the way:
 
 ## What is missing
 
-- Sound effects. The music plays ("Music", above); the game's calls for
-  an effect are the empty ones the ST's game already had
-  (`src/game/music.c`), and the sound chip's last quarter and eleven of
-  its oscillators are kept free for them.
+- Sound effects without the FM Towns disc. The game's calls for an
+  effect play the FM Towns edition's (`src/game/music.c`,
+  `docs/fmtowns-audit.md`); without its volume they are the empty ones
+  the ST's game already had.
 - Transfer a Character (from an Ultima V disk) in the introduction's
   menu: not planned.
 - Untried: most of the quest, most of what is for sale (random talks
