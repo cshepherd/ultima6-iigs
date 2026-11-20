@@ -58,7 +58,8 @@ and mouse: walking, fighting, dying and being raised, casting (all
 eight circles), talking (some fifty people tried), the status pages,
 camping, day and night and everybody's schedules, dungeons, ships, a
 balloon, moon gates (the Orb's and midnight's), a shrine freed with its
-rune and mantra, saving and restoring. No sound.
+rune and mantra, saving and restoring. Music, if the volume has it; no
+sound effects.
 
 How it is known to be right: the original `GAME.PRG` runs in Hatari from
 the same random seed and is given the same keys and the same mouse
@@ -77,15 +78,15 @@ IIGS alone (`make test-game` clicks on the map through MAME's mouse).
 
 Not there yet:
 
-- Sound in the game. The twelve tunes are converted (from MIDI files
-  of them, by way of Amiga modules, to NinjaTracker's NTP format) and
-  play on the IIGS under a test program, note for note, with the
-  Roland MT-32's own patches cut from a SoundFont of it if there is one
-  in `u6midi` (`make music`, `make test-music`; `docs/PORTING.md`,
-  "Music"). Every tune leaves the last quarter of the sound chip's
-  memory and eleven of its oscillators for sound effects and speech
-  (`build/music/SUMMARY.txt`). The game does not play them yet, and
-  there are no sound effects.
+- Sound effects. The music is there: the twelve tunes, made from MIDI
+  files of them with the Roland MT-32's own patches cut from a SoundFont
+  (`make music`; neither is in the repository, and without them the game
+  is silent), played by NinjaForce's NinjaTracker+ player where the game
+  itself asks for them: in the game, the introduction and the ending
+  (`docs/PORTING.md`, "Music"; Control-Z turns it off). Every tune leaves
+  the last quarter of the sound chip's memory and eleven of its
+  oscillators for sound effects and speech (`build/music/SUMMARY.txt`),
+  of which there are none yet.
 - Speed. At 16 MHz a step takes a quarter of a second and a round of
   the opening fight under three seconds; at 2.8 MHz five times that
   (`docs/PORTING.md`, "Speed"). The hottest loops are in assembly; the
@@ -213,7 +214,8 @@ make music           # build/music: the tunes as modules and NTP files, from u6m
                      # u6midi/*.sf2 if there is one (MUSIC_SF2), below the last MUSIC_RESERVE bytes
                      # (16384) of the chip's memory; else made ones
 make test-music      # their notes against the MIDI files'; two of them played on the IIGS in MAME by
-                     # NinjaTracker's player (assembled with Merlin32 from NTP_PLAYER_SRC) and listened to
+                     # NinjaTracker's player (assembled with Merlin32 from NTP_PLAYER_SRC) and listened to;
+                     # and the game started with its music on: its songs must be the ones it says
 make release         # build/release: the volume to play from, the program with its icon
 make test-release    # that volume: from the introduction into the game by the keyboard
 make release-shot    # build/release/finder: that volume opened in the Finder, as pictures
@@ -239,11 +241,11 @@ before anything uses them: every test assumes exactly those bytes.
 | Path | Contents |
 |---|---|
 | `src/game/` | the game: the MS-DOS source, adapted (`docs/PORTING.md`) |
-| `tools/music/`, `tests/music/` | the music: MIDI to module (`mid2mod.py`; its instruments cut from a SoundFont of the MT-32, `sf2.py` and `sampler.py`, or made, `waves.py`), a module looked at and played here (`modplay.py`), what the tunes take of the sound chip (`ntpinfo.py`), and the test that plays an NTP file on the IIGS |
+| `tools/music/`, `tests/music/` | the music: MIDI to module (`mid2mod.py`; its instruments cut from a SoundFont of the MT-32, `sf2.py` and `sampler.py`, or made, `waves.py`), a module looked at and played here (`modplay.py`), what the tunes take of the sound chip (`ntpinfo.py`), the player made loadable anywhere (`ntpreloc.py`), and the tests that play an NTP file on the IIGS (`ntp_test.py`) and listen to the game, the introduction and the ending (`game_music.py`) |
 | `src/ending/`, `src/intro/`, `src/cine/` | the ending and the introduction, programs of their own (the ST's `END.PRG` and `U.PRG`), and what they stand on: shapes, pages, text (`cine.c` for the ending; `stage.c` and `text.c` for the introduction) |
 | `src/engine/` | what the game stands on: tiles, graphics calls, sprites, the map view's cache, LZW, keyboard, far memory, the program's `main` |
-| `src/platform/gsos/`, `src/platform/iigs/` | GS/OS files, Toolbox calls, the screen, the log |
-| `asm/` | start-up, Toolbox glue, the blitters (`gr_blit.s`), and the game's hottest loops (`objlist.s`) |
+| `src/platform/gsos/`, `src/platform/iigs/` | GS/OS files, Toolbox calls, the screen, the log, the background music (`bgmusic.c`: NinjaTracker's player loaded and the songs handed to it) |
+| `asm/` | start-up, Toolbox glue, the blitters (`gr_blit.s`), the game's hottest loops (`objlist.s`), and the calls into the music's player (`bgmusic.s`) |
 | `include/` | platform headers |
 | `tools/u6/` | host tools for the original data: `u6st.py` (readers), `tiles.py`, `pixmap.py` and `shapes.py` (converters), `endtext.py` (the ending's words out of `END.PRG`), `scene.py`, `game_files.py`, `import_pc.py`, `function_map.py` |
 | `tools/fcc/` | the build: fcc to a GS/OS load file |

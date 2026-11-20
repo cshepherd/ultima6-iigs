@@ -28,7 +28,7 @@ four others not at all.
 | `seg_0A33.c`, `seg_0C9C.c` | game loop and time; console, status display, input, load/save | changed where the ST differs or files are read |
 | `seg_155D.c` .. `seg_3200.c`, `seg_3522.c`, `seg_356A.c` | status pages, talk, spells, NPCs, combat, use, eggs, effects, camping, tables | the MS-DOS source nearly as it is |
 | `seg_0903.c` | start-up | rewritten: `GameMain` follows the ST's `main` |
-| `music.c`, `disk.c` | in place of `seg_2F1A.c`, `seg_32C3.c` | silent music, no floppy prompts |
+| `music.c`, `disk.c` | in place of `seg_2F1A.c`, `seg_32C3.c` | the songs chosen as the ST chooses them and played by `bgmusic.c` ("Music", below), no sound effects; no floppy prompts |
 | `bss.c` | in place of `BSS.ASM` | the globals, as C |
 | `osi.c`, `gamefile.c` | IIGS only | files and random numbers; the ST's file records |
 | `u6.h` | the game's header | adapted (see its first comment) |
@@ -117,9 +117,9 @@ stay in step if they make the same draws in the same order. Three things
 broke that, each found by playing the same keys on both
 (`tools/oracle/play_test.py`, below):
 
-- *Music.* The port is silent, but choosing a song is not: `MUS_09A8`
-  picks among four at random. `music.c` keeps the choosing and drops the
-  playing.
+- *Music.* Choosing a song draws a number: `MUS_09A8` picks among four
+  at random. `music.c` kept the choosing when the port was still silent,
+  and a test's run, which plays no music, still does it.
 - *Argument order.* fcc works out a call's arguments last to first, as
   Turbo C did; the ST's compiler first to last. Where two arguments each
   draw a number (`AddInvObj(D_28A3[OSI_rand(0, 2)], ..., OSI_rand(1, 10),
@@ -663,10 +663,10 @@ of colour 0 on every line that uses it.
 
 ## Music
 
-Not in the game yet: the tunes are made and play on the IIGS under a
-test program.
+The game, the introduction and the ending play their music, if the
+volume has it; there are no sound effects.
 
-They come from MIDI files of the game's twelve tunes (`u6midi`, not in
+The tunes come from MIDI files of the game's twelve tunes (`u6midi`, not in
 the repository: somebody's arrangement for General MIDI of what the game
 sends a Roland MT-32) and end as NTP files, which NinjaForce's
 NinjaTracker+ player (`ninjatrackerp.s`, in the Double Dragon port beside
@@ -801,7 +801,7 @@ reserve, but they keep out of it (the Theme's reach $A1FF), and
 
 ### Checks
 
-Two (`make test-music`). `modplay.py --against` reads a module's
+Three (`make test-music`). `modplay.py --against` reads a module's
 notes back out of its patterns and sets them beside the MIDI file's: for
 each pitch the same notes in the same order, none more than 30 ms from
 where the file has it (13 at most, here). And `tests/music/ntp_test.py`
@@ -813,38 +813,119 @@ played on this machine by `modplay.py`. All twelve do, whole
 the player 0.4 to 0.6 percent fast); the two the suite runs are the
 Hornpipe and the Theme.
 
-Neither check has ears. Whether a trumpet cut down to 6 KB still sounds
+The third is the game itself (`tests/music/game_music.py`, below).
+
+None of them has ears. Whether a trumpet cut down to 6 KB still sounds
 like the MT-32's is for whoever listens to say: `ntp_test.py --keep
 OUT.m4a` keeps what the machine played.
 
-What was found on the way, for whoever plays these in the game:
+### In the game
+
+Which song plays where is the game's own business, and the port had kept
+that part of it all along, silent, because it draws random numbers
+(`src/game/music.c`: `MUS_09A8` picks, `MUS_091A` starts and stops). The
+songs' numbers are the MS-DOS game's list of music files, which the ST's
+three programs kept, though the ST has only seven tunes of its own for
+them:
+
+| Song | The MS-DOS file | Tune here | Where |
+|---:|---|---|---|
+| 1 | ultima.m | THEME | the main menu; one of the four on the surface |
+| 2 | bootup.m | BOOTUP | the opening scenes, before the menu |
+| 3 | intro.m | INTRO | the introduction |
+| 4 | create.m | CREATE | making a character |
+| 5 | forest.m | FOREST | one of the four on the surface |
+| 6 | hornpipe.m | HORNPIPE | aboard a ship or a skiff |
+| 7 | engage.m | MELEE | a fight, from "begin combat" to "break off" |
+| 8 | stones.m | STONES | one of the four on the surface; while the party rests; the midnight moongate's shrine |
+| 9 | dungeon.m | DUNGEON | under ground (levels 1 to 4) |
+| 10 | brit.m | BRITANNIA | one of the four on the surface; the ending, to begin with |
+| 11 | gargoyle.m | GARGOYLE | the gargoyles' world (level 5); the ending from the second gate |
+| 12 | end.m | ENDGAME | the ending from where the Codex opens |
+| 13 | (the ST's only) | BOOTUP | a musical instrument is used (the ST plays its tune for 2) |
+
+On the surface the game draws one of four each time it picks: after a
+talk, a book, a moongate, a fight, a rest. Control-Z turns the music off
+and on, as it always did. The introduction's menu plays any of the twelve
+at a key: 1 to 9, then 0, minus and equals (the ST's menu does). The places in the introduction and the ending are the ST
+programs' (`decomp/U.c`, `decomp/END.c` in the decompilation:
+`MUS_091A_playSong`).
+
+What plays them is `src/platform/iigs/bgmusic.c`, the same for the three
+programs:
+
+- *The player can be anywhere.* It is assembled for $0F0000, which a
+  program cannot count on having. But its source keeps to its own bank,
+  whichever that is, and what depends on where in the bank it lies shows
+  when it is assembled a second time 19 pages further on: 1,077 bytes
+  differ, each by 19, each the high byte of an address of the player's
+  own. `tools/music/ntpreloc.py` does that and puts their places after
+  the player in `DATA/NTPPLAYER`; the game asks the Memory Manager for
+  any block that begins a page and stays in a bank, and adds the block's
+  page to each of them. (It is assembled a third time in another bank, to
+  see that it comes out the same.) The player's source is not changed.
+- *A song is a file of the volume*, `DATA/ULTIMA.NTP` and so on (the
+  MS-DOS names), read whole when it is asked for and given to the
+  player, which copies its instruments into the sound chip's memory.
+- *Changing song stops the game for a moment*: 2 seconds at 2.8 MHz, 1 at
+  16, of which the disk is 1.4 and 1. So a song's file stays in memory
+  once read, in a block the Memory Manager may take back when it wants
+  the memory, and the next change to that song is half a second at
+  2.8 MHz and a tenth at 16.
+- *Leaving.* The player runs from the sound chip's interrupt, so every
+  way out of each program stops it first (`music_shutdown`), with the
+  halting and draining described below.
+- *No music is not an error.* A volume without the files, or no memory
+  for them, is a silent game. A test's run is silent too unless its test
+  file asks (a bit of its stage or its count: `run_game.py --music`,
+  `intro_test.py` and `ending_test.py --timing --music`), so the
+  comparisons with the ST are what they were.
+
+The player takes 3 to 5 percent of the machine's time at 2.8 MHz (the
+Engagement's four tracks to the Theme's twelve) and under 1 at 16
+(`ntp_test.py --cost`).
+
+`tests/music/game_music.py` listens to all of it together: the game is
+started with its music on, left in the fight it begins in, then told to
+break off, and the recording must be the Engagement and then whichever
+song the game says it chose; the introduction is played through its
+opening, its menu and the start of its story, and the ending right
+through, each song set beside its module the way `ntp_test.py` does it.
+The first is in `make test-music`; `--program intro` and `--program
+ending` are the other two.
+
+What was found on the way:
 
 - `NTPstop` can kill the system: "Unclaimed Sound Interrupt". It halts
   its oscillators, gives the sound interrupt back to the firmware and
   lets interrupts in again, and an interrupt the chip had already asked
-  for then goes to the firmware, which knows nothing of it. The test
-  program halts every oscillator and reads the chip's interrupt register
-  until none is waiting, with interrupts off, before it calls the
-  player's stop (`tests/music/ntp_call.s`).
-- The player is assembled for $0F0000. The test asks the Memory Manager
-  for that address and gets it; a game cannot count on that.
+  for then goes to the firmware, which knows nothing of it. So every
+  oscillator is halted first and the chip's interrupt register read
+  until none is waiting, with interrupts off, before the player's stop
+  is called (`asm/bgmusic.s`). That halts all 32: when sound effects
+  have oscillators of their own, it will have to leave them alone.
 - A tune of more than 64 KB (the Theme) lies across two banks, which the
   player does not mind, but it has to be read in pieces that end at the
   bank's end: fcc's pointer arithmetic does not carry into the bank byte.
 - The player's clock is an oscillator of the sound chip and cannot be
   set to every rate: at 120 beats a minute it runs about half a percent
   fast.
+- The player shuts interrupts out while it copies a tune's instruments
+  to the sound chip (half a second at 2.8 MHz): the clock that counts
+  sixtieths of a second stands still for it (the time it takes was
+  found by counting MAME's frames, not by asking the machine).
 - The Sound Tool Set is not started when GS/OS boots straight into a
   program. If it were (from the Finder, perhaps: not tried), it and not
   the firmware would be first to see the sound interrupt, and the player
-  would have to be made its "user" routine (SetUserSoundIRQV); the test
-  program does that when the tool set says it is started.
+  would have to be made its "user" routine (SetUserSoundIRQV);
+  `bgmusic.c` does that when the tool set says it is started.
 
 ## What is missing
 
-- Sound in the game. The music is converted and plays on the IIGS by
-  itself ("Music", above); nothing in the game starts it yet, and there
-  are no sound effects.
+- Sound effects. The music plays ("Music", above); the game's calls for
+  an effect are the empty ones the ST's game already had
+  (`src/game/music.c`), and the sound chip's last quarter and eleven of
+  its oscillators are kept free for them.
 - Transfer a Character (from an Ultima V disk) in the introduction's
   menu: not planned.
 - Untried: most of the quest, most of what is for sale (random talks

@@ -13,6 +13,11 @@
  * pattern before the tune is prepared, and ntp_marked is how many of its
  * bytes were something else when the tune had been played and stopped.
  *
+ * Its third word, if it is not 0: nothing is played (the player is read
+ * in and that is all). ntp_spins counts the times round the loop that
+ * waits for the seconds to pass: with a tune and without, the two say what
+ * part of the machine's time the player takes.
+ *
  * ntp_state says how far it got ($5501 playing, $6511 stopped), ntp_error
  * why not (bgmusic.h's music_error). */
 #include "gsos.h"
@@ -24,6 +29,7 @@
 unsigned short ntp_state;
 unsigned short ntp_error;
 unsigned short ntp_marked;
+unsigned long ntp_spins;
 
 extern unsigned long music_player, music_tune, music_tune_size, music_tail;
 
@@ -32,14 +38,14 @@ unsigned short doc_marked(unsigned short page);
 
 int main(void)
 {
-    unsigned short seconds = 0, test[2];
+    unsigned short seconds = 0, test[3];
     unsigned long start = 0, now = 0;
     char path[40];
     int fd;
 
-    test[0] = test[1] = 0;
+    test[0] = test[1] = test[2] = 0;
     if (pf_data_path("ntptest", path, sizeof path) == 0 && (fd = pf_open(path, PF_READ)) >= 0) {
-        pf_read(fd, test, 4UL);
+        pf_read(fd, test, 6UL);
         pf_close(fd);
         seconds = test[0];
     }
@@ -48,15 +54,18 @@ int main(void)
         goto out;
     if (test[1])
         doc_mark(test[1]);
-    ntp_error = music_play_file("song.ntp", 0);         /* round and round */
-    if (ntp_error)
-        goto out;
-    dbg_log("the tune (%lu bytes) at $%06lx, kept to its first %lu", music_tune_size, music_tune,
-            music_tail - music_tune);
+    if (!test[2]) {
+        ntp_error = music_play_file("song.ntp", 0);     /* round and round */
+        if (ntp_error)
+            goto out;
+        dbg_log("the tune (%lu bytes) at $%06lx, kept to its first %lu", music_tune_size, music_tune,
+                music_tail - music_tune);
+    }
     ntp_state = 0x5501;
     mt_get_tick(&start);
     for (;;) {
         mt_get_tick(&now);
+        ntp_spins++;
         if (seconds && now - start >= (unsigned long)seconds * 60)
             break;
     }

@@ -182,9 +182,25 @@ $(B)/Intro: $(INTRO_C) $(INTRO_ASM) $(HEADERS) $(FCC_RT) $(B)/gen/intro_text.h $
 	$(FCC_BUILD) --express -o $@ --map $(B)/Intro.map --work $(B)/work-intro \
 	    -DGR_C $(INTRO_DEFS) -Isrc/cine -Isrc/engine -Isrc/platform/iigs -Iinclude -I$(B)/gen $(INTRO_C) $(INTRO_ASM)
 
+# The music's files for the volume, if there are tunes to make them from
+# (MUSIC_SRC; "the music", below, makes them): DATA/NTPPLAYER and a
+# DATA/NAME.NTP for each of the game's songs, under the names of the
+# MS-DOS game's music files (src/platform/iigs/bgmusic.c). Without them
+# the game is silent (`make MUSIC_SRC=none` for such a volume).
+MUSIC_SRC ?= u6midi
+SONGS     := U6-THEME:ULTIMA U6-BOOT:BOOTUP U6-INTRO:INTRO U6-CREAT:CREATE U6-FORES:FOREST \
+             U6-HORNP:HORNPIPE U6-MELEE:ENGAGE U6-STONE:STONES U6-DUNG:DUNGEON U6-BRIT:BRIT \
+             U6-GARG:GARGOYLE U6-END:END
+GSMUSIC   := $(if $(wildcard $(MUSIC_SRC)/U6-THEME.MID),$(B)/gsmusic/NTPPLAYER\#060000)
+
+$(B)/gsmusic/NTPPLAYER\#060000: $(foreach p,$(SONGS),$(B)/music/$(firstword $(subst :, ,$(p))).ntp) $(B)/music/ntpplayer
+	@mkdir -p $(B)/gsmusic
+	@for p in $(SONGS); do cp $(B)/music/$${p%%:*}.ntp "$(B)/gsmusic/$${p##*:}.NTP#060000" || exit 1; done
+	cp $(B)/music/ntpplayer "$@"
+
 # The volume as it would be installed: the programs beside their DATA folder.
-$(B)/ultima6.po: $(B)/Ultima6 $(B)/Ending $(B)/Intro $(B)/data/manifest.txt $(GSDATA) tools/make_volume.sh
-	tools/make_volume.sh $@ $(VOL) $(B)/data $(B)/Ultima6 $(B)/gsdata
+$(B)/ultima6.po: $(B)/Ultima6 $(B)/Ending $(B)/Intro $(B)/data/manifest.txt $(GSDATA) $(GSMUSIC) tools/make_volume.sh
+	tools/make_volume.sh $@ $(VOL) $(B)/data $(B)/Ultima6 $(B)/gsdata $(if $(GSMUSIC),$(B)/gsmusic)
 	@mkdir -p $(B)/stage && cp $(B)/Ending $(B)/stage/Ending\#B30000 && cp $(B)/Intro $(B)/stage/Intro\#B30000
 	$(CADIUS) ADDFILE $@ /$(VOL)/ $(B)/stage/Ending\#B30000 --quiet >/dev/null
 	$(CADIUS) ADDFILE $@ /$(VOL)/ $(B)/stage/Intro\#B30000 --quiet >/dev/null
@@ -440,12 +456,16 @@ $(B)/music/sys-ntp.po: $(B)/music/ntptest tools/gsos_image.sh
 # Every note of each MIDI file is in its module, at its pitch and time
 # (tools/music/modplay.py --against); and two of the tunes are played on
 # the IIGS in MAME by NinjaTracker's player and listened to: the same
-# notes at the same times as the module (tests/music/ntp_test.py).
-test-music: music $(B)/music/sys-ntp.po $(B)/music/ntpplayer $(B)/ultima6.po
+# notes at the same times as the module (tests/music/ntp_test.py). Then
+# the game itself, started with its music on: what the machine plays must
+# be the songs the game says it chose (tests/music/game_music.py; with
+# --program intro or ending it listens to those programs the same way).
+test-music: music $(B)/music/sys-ntp.po $(B)/music/ntpplayer $(B)/ultima6.po $(B)/sys.po
 	@for t in $(TUNES); do $(PY) tools/music/modplay.py $(B)/music/$$t.mod --against $(MUSIC_SRC)/$$t.MID \
 	    | grep against || exit 1; done
 	$(PY) tests/music/ntp_test.py --build $(B) --song U6-HORNP --seconds 30 --reserve $(MUSIC_RESERVE)
 	$(PY) tests/music/ntp_test.py --build $(B) --song U6-THEME --seconds 40 --reserve $(MUSIC_RESERVE)
+	$(PY) tests/music/game_music.py --build $(B)
 
 shot: $(B)/sys.po $(B)/ultima6.po
 	$(PY) tools/run_game.py --build $(B) --wait 25 --shot $(B)/shot.png

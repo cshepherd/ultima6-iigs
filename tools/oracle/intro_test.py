@@ -81,7 +81,7 @@ def iigs_timing(args, steps):
     try:
         vol = os.path.join(work, "ultima6.po")
         shutil.copyfile(os.path.join(args.build, "ultima6.po"), vol)
-        words = [args.seed, len(steps) | (0x8000 if args.paced else 0)]
+        words = [args.seed, len(steps) | (0x8000 if args.paced else 0) | (0x4000 if args.music else 0)]
         for n, key, mouse in steps:
             if key is not None:
                 words += [n, 0x101, key, 0, 0]
@@ -102,7 +102,8 @@ def iigs_timing(args, steps):
         r = mamerun.run(os.path.join(args.build, "sys-intro.po"), [(rel("intro_state"), READY)], [],
                         args.seconds, 30, find=(syms["gs_sig"] & 0xFFFF, run_game.SIG), card="cffa2",
                         image2=vol, zip=not args.slow, ramsize=args.ram, profile=bool(args.profile),
-                        traces=[("step", rel("sg_script_step"))],
+                        traces=[("step", rel("sg_script_step"))]
+                        + ([("song", rel("music_song"))] if args.music else []), wav=args.music,
                         window=tuple(int(v) for v in args.window.split(",")) if args.window else None)
     finally:
         shutil.rmtree(work, ignore_errors=True)
@@ -122,6 +123,8 @@ def iigs_timing(args, steps):
               f"{total_frames / total_polls:.2f} each")
     if r.get("status") != "hit":
         print(f"  (the script was not finished: status {r.get('status')}, frame {r.get('frame')})")
+    if args.music:
+        print("trace music_song: " + " ".join(f"{f}={v}" for f, v in r.get("traces", {}).get("song", [])))
     if args.profile and "bank" in r:
         run_game.profile_report(r, syms, args.profile)
     return 0
@@ -215,6 +218,9 @@ def main():
     ap.add_argument("--paced", action="store_true",
                     help="with --timing: the pictures no faster than the ST's, as when it is played "
                          "(a test's are as fast as they come)")
+    ap.add_argument("--music", metavar="FILE.wav",
+                    help="with --timing: have the music played (a test is silent otherwise), keep the "
+                         "machine's sound from power-on there and say when which song began")
     ap.add_argument("--profile", type=int, default=0, metavar="N",
                     help="with --timing: the N functions the program counter was most in")
     ap.add_argument("--window", metavar="FROM,TO",

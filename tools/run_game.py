@@ -268,6 +268,14 @@ def main():
                     help="with --key: how long after the last key everything is read")
     ap.add_argument("--seed", type=lambda v: int(v, 0), default=0)
     ap.add_argument("--stage", type=int, default=0)
+    ap.add_argument("--wav", metavar="FILE",
+                    help="keep the machine's sound from power-on there (MAME's -wavwrite: the speaker "
+                         "and the sound chip's eight channels)")
+    ap.add_argument("--trace", action="append", default=[], metavar="NAME",
+                    help="a 16-bit variable: every frame at which it changed, and to what")
+    ap.add_argument("--music", action="store_true",
+                    help="have the music played (a run with a test file is silent otherwise: "
+                         "src/engine/main.c TEST_MUSIC)")
     ap.add_argument("--expect-screen", metavar="SCREEN.raw")
     ap.add_argument("--window", default="8,8,168,168", metavar="X0,Y0,X1,Y1")
     ap.add_argument("--state", metavar="OUT.json")
@@ -390,8 +398,9 @@ def main():
         sys.path.insert(0, os.path.join(HERE, "oracle"))
         import keys as key_script
         steps = key_script.parse_mouse(args.mouse_script)
-    if args.seed or args.stage or codes or steps or args.fail_write:
-        add_test_file(vol, args.seed, args.stage, codes, work, steps, args.fail_write)
+    if args.seed or args.stage or codes or steps or args.fail_write or args.music:
+        add_test_file(vol, args.seed, args.stage | (0x8000 if args.music else 0), codes, work, steps,
+                      args.fail_write)
     try:
         r = mamerun.run(args.image, [(rel("u6_state"), DONE if args.quit else at_state)],
                         [("state", rel("u6_state"), 2), ("after", 0xE12000, 0x8000),
@@ -399,7 +408,8 @@ def main():
                         args.seconds, 900 if args.quit else last + 120,
                         triggers={"ready": (rel("u6_state"), READY),
                                   "tested": (rel("u6_state"), TESTED)}, inputs=inputs,
-                        traces=[("state", rel("u6_state")), ("error", rel("u6_error"))],
+                        traces=[("state", rel("u6_state")), ("error", rel("u6_error"))]
+                        + [("t_" + name, rel(name)) for name in args.trace], wav=args.wav,
                         find=(syms["gs_sig"] & 0xFFFF, SIG), card="cffa2", image2=vol,
                         profile=bool(args.profile), ramsize=args.ram, zip=args.zip,
                         garbage=args.garbage, guard=guard,
@@ -443,6 +453,8 @@ def main():
     for name, size in want:
         b = d[name]
         print(f"{name}: {b.hex()}" + (f" = {int.from_bytes(b, 'little')}" if size <= 4 else ""))
+    for name in args.trace:
+        print(f"trace {name}: " + " ".join(f"{f}={v}" for f, v in r.get("traces", {}).get("t_" + name, [])))
     if args.profile:
         profile_report(r, syms, args.profile)
     for k, (what, frames) in enumerate(samples):

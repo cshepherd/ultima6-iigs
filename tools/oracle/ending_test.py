@@ -131,12 +131,14 @@ def iigs_timing(args, polls):
         test = os.path.join(work, "ENDTEST#060000")
         flagged = [p | 0x8000 for p in polls]           # (no picture)
         open(test, "wb").write(struct.pack(f"<4H{len(polls)}H", args.days, args.months, args.years,
-                                           len(polls) | (0x8000 if args.paced else 0), *flagged))
+                                           len(polls) | (0x8000 if args.paced else 0)
+                                           | (0x4000 if args.music else 0), *flagged))
         run_game.cadius("ADDFILE", vol, "/ULTIMA6/DATA/", test)
         r = mamerun.run(os.path.join(args.build, "sys-ending.po"), [(rel("end_state"), READY)], [],
                         args.seconds, 30, find=(syms["gs_sig"] & 0xFFFF, run_game.SIG), card="cffa2",
                         image2=vol, zip=not args.slow, profile=bool(args.profile),
-                        traces=[("step", rel("cine_script_step"))])
+                        traces=[("step", rel("cine_script_step"))]
+                        + ([("song", rel("music_song"))] if args.music else []), wav=args.music)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     at = {v: f for f, v in r.get("traces", {}).get("step", [])}
@@ -151,6 +153,8 @@ def iigs_timing(args, polls):
     print(f"  all: {sum(polls[1:])} askings, {total} frames ({total / 60:.1f} s)")
     if r.get("status") != "hit":
         print(f"  (the script was not finished: status {r.get('status')}, frame {r.get('frame')})")
+    if args.music:
+        print("trace music_song: " + " ".join(f"{f}={v}" for f, v in r.get("traces", {}).get("song", [])))
     if args.profile and "bank" in r:
         run_game.profile_report(r, syms, args.profile)
     return 0
@@ -170,6 +174,9 @@ def main():
     ap.add_argument("--slow", action="store_true", help="with --timing: at 2.8 MHz, no accelerator")
     ap.add_argument("--paced", action="store_true",
                     help="with --timing: the pictures no faster than the ST's, as when it is played")
+    ap.add_argument("--music", metavar="FILE.wav",
+                    help="with --timing: have the music played (a test is silent otherwise), keep the "
+                         "machine's sound from power-on there and say when which song began")
     ap.add_argument("--profile", type=int, default=0, metavar="N",
                     help="with --timing: the N functions the program counter was most in")
     ap.add_argument("--through-game", action="store_true",

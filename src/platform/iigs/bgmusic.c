@@ -9,9 +9,10 @@
  * the block's page is added to each of those bytes.
  *
  * A tune is read whole into a block of its own (it may be longer than a
- * bank; the player does not mind). The player copies the tune's
- * instruments into the sound chip's memory when it is given the tune and
- * needs only the notes after that, so the block is then cut down to them.
+ * bank; the player does not mind), and the player copies its instruments
+ * into the sound chip's memory when it is given the tune. One of the
+ * game's songs stays in memory afterwards for as long as the memory is
+ * not wanted for anything else ("kept", below).
  *
  * The songs' numbers are the game's own: the MS-DOS game's list of music
  * files (its seg_2F1A.c), which the ST's programs kept, with a thirteenth
@@ -30,6 +31,8 @@ unsigned short music_state, music_song, music_error, music_changes;
 unsigned long music_player, music_tune, music_tune_size;
 unsigned long music_tail;               /* (asm/bgmusic.s) where the tune's instruments begin */
 unsigned short music_regs[2];           /* (asm/bgmusic.s) X and Y as the player's last call left them */
+unsigned short music_ticks[2];          /* [0]: sixtieths of a second the last tune took to read (or
+                                         * to find already read) */
 
 unsigned short ntp_prepare(unsigned long player, unsigned long tune, unsigned short doubled);
 unsigned short ntp_call(unsigned long player, unsigned short entry, unsigned short a);
@@ -151,6 +154,29 @@ static unsigned short set_handle_size(Handle h, unsigned long size)
     return tool_call(0x1902, in, 4, 0, 0);
 }
 
+/* A song's file, once read, is kept for the next time the song is wanted:
+ * reading sixty thousand bytes takes a second or more, a good half of
+ * what a change of song costs, and the game goes back and forth between
+ * the same few. It is kept only as long as nobody needs the memory: the
+ * block is one the Memory Manager may purge (and move, when it is not the
+ * one being played). */
+static Handle kept[12];
+static unsigned short playing_kept;     /* tune_h is one of them */
+#define KEEP_PURGE 2
+
+static void let_go(void)
+{
+    if (!tune_h)
+        return;
+    if (playing_kept) {
+        mm_hunlock(tune_h);
+        mm_set_purge(KEEP_PURGE, tune_h);
+    } else {
+        mm_dispose_handle(tune_h);
+    }
+    tune_h = 0;
+}
+
 void music_stop(void)
 {
     if (music_state != MUSIC_PLAYING)
@@ -158,40 +184,60 @@ void music_stop(void)
     ntp_stop(music_player);
     if (tool_started)
         set_user_irq(user_before, 0);
-    mm_dispose_handle(tune_h);
-    tune_h = 0;
+    let_go();
     music_song = 0;
     music_state = MUSIC_READY;
 }
 
-unsigned short music_play_file(const char *name, unsigned short once)
+/* DATA/name read into a block of its own, locked; 0 if it could not be
+ * (music_error says why). keep: one the Memory Manager may move, to be
+ * kept afterwards. */
+static Handle read_tune(const char *name, unsigned short keep, unsigned long *size_out)
 {
     char path[40];
-    unsigned long routine;
-    unsigned short err, out[1];
+    unsigned short err;
+    Handle h;
     long size;
     int fd;
 
-    music_stop();
-    if (music_state == MUSIC_NONE)
-        return music_error ? music_error : 0xE200;
-    if (pf_data_path(name, path, sizeof path) != 0 || (fd = pf_open(path, PF_READ)) < 0)
-        return failed(-1, 0xE200);
+    if (pf_data_path(name, path, sizeof path) != 0 || (fd = pf_open(path, PF_READ)) < 0) {
+        failed(-1, 0xE200);
+        return 0;
+    }
     size = pf_size(fd);
-    if (size <= 0)
-        return failed(fd, 0xE201);
-    err = mm_new_handle((unsigned long)size, MUSIC_ID, attrLocked | attrFixed, 0UL, &tune_h);
-    if (err)
-        return failed(fd, 0xE100 | (err & 0xFF));
-    music_tune = (unsigned long)*tune_h;
-    music_tune_size = (unsigned long)size;
-    if (read_far(fd, music_tune, (unsigned long)size))
-        return failed(fd, 0xE202);
+    if (size <= 0) {
+        failed(fd, 0xE201);
+        return 0;
+    }
+    err = mm_new_handle((unsigned long)size, MUSIC_ID, keep ? attrLocked : attrLocked | attrFixed, 0UL, &h);
+    if (err) {
+        failed(fd, 0xE100 | (err & 0xFF));
+        return 0;
+    }
+    if (read_far(fd, (unsigned long)*h, (unsigned long)size)) {
+        mm_dispose_handle(h);
+        failed(fd, 0xE202);
+        return 0;
+    }
     pf_close(fd);
+    *size_out = (unsigned long)size;
+    return h;
+}
+
+/* The tune in tune_h (locked) given to the player and started. */
+static unsigned short start(unsigned long size, unsigned short once)
+{
+    unsigned long routine;
+    unsigned short err, out[1];
+
+    music_tune = (unsigned long)*tune_h;
+    music_tune_size = size;
     music_tail = 0;
     err = ntp_prepare(music_player, music_tune, 0);
-    if (err)
+    if (err) {
+        playing_kept = 0;               /* (not a tune: not worth keeping) */
         return failed(-1, 0xE300 | (err & 0xFF));
+    }
     out[0] = 0;
     tool_call(0x0608, 0, 0, out, 1);    /* SoundToolStatus */
     tool_started = out[0];
@@ -201,8 +247,9 @@ unsigned short music_play_file(const char *name, unsigned short once)
         set_user_irq(routine, &user_before);
     }
     ntp_call(music_player, NTP_PLAY, once);
-    /* (the instruments are in the sound chip now: only the notes stay) */
-    if (music_tail > music_tune && music_tail - music_tune < (unsigned long)size)
+    /* (the instruments are in the sound chip now: only the notes are
+     * needed. A tune that is not kept is cut down to them.) */
+    if (!playing_kept && music_tail > music_tune && music_tail - music_tune < size)
         set_handle_size(tune_h, music_tail - music_tune);
     music_state = MUSIC_PLAYING;
     music_error = 0;
@@ -210,10 +257,29 @@ unsigned short music_play_file(const char *name, unsigned short once)
     return 0;
 }
 
+unsigned short music_play_file(const char *name, unsigned short once)
+{
+    unsigned long size = 0, t0 = 0, t1 = 0;
+
+    music_stop();
+    if (music_state == MUSIC_NONE)
+        return music_error ? music_error : 0xE200;
+    mt_get_tick(&t0);
+    tune_h = read_tune(name, 0, &size);
+    if (!tune_h)
+        return music_error;
+    mt_get_tick(&t1);
+    music_ticks[0] = (unsigned short)(t1 - t0);
+    playing_kept = 0;
+    return start(size, once);
+}
+
 unsigned short music_play(unsigned short song)
 {
     char name[16];
+    unsigned long size = 0, t0 = 0, t1 = 0;
     unsigned short err;
+    Handle h;
 
     if (song == 13)                     /* (a musical instrument used: the ST's tune for 2) */
         song = 2;
@@ -225,22 +291,51 @@ unsigned short music_play(unsigned short song)
         return 0;
     if (music_state == MUSIC_NONE)
         return music_error;
-    strcpy(name, song_file[song - 1]);
-    strcat(name, ".ntp");
-    err = music_play_file(name, 0);
-    if (err)
-        dbg_log("music: song %u (%s) not played: $%04x", song, name, err);
-    else
+    music_stop();
+    mt_get_tick(&t0);
+    h = kept[song - 1];
+    if (h && (unsigned long)*h == 0UL) {  /* the memory was wanted: purged */
+        mm_dispose_handle(h);
+        h = kept[song - 1] = 0;
+    }
+    if (h) {
+        mm_hlock(h);
+        mm_set_purge(0, h);
+        mm_get_handle_size(h, &size);
+    } else {
+        strcpy(name, song_file[song - 1]);
+        strcat(name, ".ntp");
+        h = read_tune(name, 1, &size);
+        if (!h) {
+            dbg_log("music: song %u (%s) not read: $%04x", song, name, music_error);
+            return music_error;
+        }
+        kept[song - 1] = h;
+    }
+    mt_get_tick(&t1);
+    music_ticks[0] = (unsigned short)(t1 - t0);
+    tune_h = h;
+    playing_kept = 1;
+    err = start(size, 0);
+    if (err) {
+        dbg_log("music: song %u not played: $%04x", song, err);
+        kept[song - 1] = 0;
+    } else {
         music_song = song;
+    }
     return err;
 }
 
 void music_shutdown(void)
 {
+    unsigned short i;
+
     music_stop();
     if (music_state == MUSIC_NONE)
         return;
-    mm_dispose_handle(player_h);
+    mm_dispose_all(MUSIC_ID);           /* the player and every tune kept */
     player_h = 0;
+    for (i = 0; i < 12; i++)
+        kept[i] = 0;
     music_state = MUSIC_NONE;
 }
