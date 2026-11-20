@@ -1009,6 +1009,7 @@ static u16 SceneStones(void)
 
 static void PlayIntroScenes(void)
 {
+    static const u16 black[16] = {0};
     u16 i;
 
     SceneSurfaceC = WorkSurface;
@@ -1024,6 +1025,10 @@ static void PlayIntroScenes(void)
         music_play(2);                  /* "bootup" */
         sg_load(LIB_SCENE, "intro1.shp");
         sg_picture(sg_drawn(), "intro1a.pic");          /* "ORIGIN" */
+        /* The fade below starts from black, as the ST's screen was; here
+         * QuickDraw II's own bright palette is still loaded, and the page
+         * would show in it for a tick before the fade's first step. */
+        sg_palette(black);
         ScreenSurface.base = sg_flip();
         sg_fade_in(PALETTE(10));
         WorkSurface.base = ScreenSurface.base;
