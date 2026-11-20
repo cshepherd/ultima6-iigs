@@ -23,6 +23,7 @@
 #include "dbglog.h"
 #include "tiles.h"
 #include "selftest.h"
+#include "bgmusic.h"
 #include "farmem.h"
 #include "pfile.h"
 #include "kbd.h"
@@ -38,6 +39,8 @@ int GameMain(unsigned test_seed, unsigned stage);
 u16 u6_state;                           /* U6_READY, U6_TESTED, U6_DONE (kbd.h) */
 u16 u6_error;                           /* the first error, 0 for none */
 u16 u6_test[2];                         /* DATA/U6TEST: seed, stage */
+static u16 scripted;                    /* there is such a file: a test */
+#define TEST_MUSIC 0x8000               /* in its stage: the test wants the music played */
 
 static u16 fail(char *what, u16 err)
 {
@@ -61,6 +64,7 @@ static void read_test_file(void)
 
     if (fd < 0)
         return;
+    scripted = 1;
     if (pf_read(fd, u6_test, 4) != 4)
         u6_test[0] = u6_test[1] = 0;
     n = pf_read(fd, keys, sizeof keys);
@@ -98,6 +102,7 @@ void GameExit(int code)
     if (code && !u6_error)
         u6_error = 0xE000 | (u16)code;
     dbg_log_save();
+    music_shutdown();
     video_shutdown();
     mm_dispose_all(MM_AUX(mm_master_id(), 2));
     u6_state = U6_DONE;
@@ -137,6 +142,12 @@ int main(void)
     screen = !fail("video", video_init(id));
     if (screen && !fail("tiles", tiles_load(id))) {
         read_test_file();
+        /* Music, if the volume has it. A test is played in silence (the
+         * tunes are read from disk at every change, and what is checked
+         * does not depend on them) unless it asks. */
+        if (!scripted || (u6_test[1] & TEST_MUSIC))
+            music_init();
+        u6_test[1] &= ~TEST_MUSIC;
         mt_get_tick(&t0);
         view_verify = u6_test[1] == 3;  /* a test: check the view's cache as it goes */
         if (u6_test[1] == 3)            /* and keep what random numbers are asked for */
@@ -160,6 +171,7 @@ int main(void)
         u6_state = U6_TESTED;
     }
     dbg_log_save();
+    music_shutdown();
     video_shutdown();
     fail("DisposeAll", mm_dispose_all(id));
     u6_state = U6_DONE;

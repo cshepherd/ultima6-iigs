@@ -1,0 +1,246 @@
+/* bgmusic.c - the game's background music: NinjaTracker's player, read in
+ * and put where there is room, and the tunes handed to it (bgmusic.h).
+ *
+ * The player is assembled for one address and the game cannot count on
+ * that address being free, so DATA/NTPPLAYER carries a list of the bytes
+ * in it that depend on where it lies (tools/music/ntpreloc.py: each the
+ * high byte of an address of its own). It goes wherever the Memory
+ * Manager has a block that begins a page and stays inside a bank, and
+ * the block's page is added to each of those bytes.
+ *
+ * A tune is read whole into a block of its own (it may be longer than a
+ * bank; the player does not mind). The player copies the tune's
+ * instruments into the sound chip's memory when it is given the tune and
+ * needs only the notes after that, so the block is then cut down to them.
+ *
+ * The songs' numbers are the game's own: the MS-DOS game's list of music
+ * files (its seg_2F1A.c), which the ST's programs kept, with a thirteenth
+ * for when a musical instrument is used. The ST has seven tunes for the
+ * thirteen and plays the same one for 13 as for 2; so does this. */
+#include <string.h>
+#include "iigs_tool.h"
+#include "pfile.h"
+#include "dbglog.h"
+#include "bgmusic.h"
+
+#define MUSIC_ID MM_AUX(mm_master_id(), 6)
+#define IRQ_SOUND ((volatile unsigned char *)0xE1002CUL)
+
+unsigned short music_state, music_song, music_error, music_changes;
+unsigned long music_player, music_tune, music_tune_size;
+unsigned long music_tail;               /* (asm/bgmusic.s) where the tune's instruments begin */
+unsigned short music_regs[2];           /* (asm/bgmusic.s) X and Y as the player's last call left them */
+
+unsigned short ntp_prepare(unsigned long player, unsigned long tune, unsigned short doubled);
+unsigned short ntp_call(unsigned long player, unsigned short entry, unsigned short a);
+void ntp_stop(unsigned long player);
+
+#define NTP_PLAY 3                      /* the player's entries, as its source lists them */
+
+static char *song_file[12] = {
+    "ultima", "bootup", "intro", "create", "forest", "hornpipe",
+    "engage", "stones", "dungeon", "brit", "gargoyle", "end"
+};
+
+static Handle player_h, tune_h;
+static unsigned short tool_started;
+static unsigned long user_before;
+
+/* (a piece at a time, none across the end of a bank: the address is
+ * worked out as a number, since fcc's pointers do not carry into the
+ * bank byte) */
+static unsigned short read_far(int fd, unsigned long base, unsigned long size)
+{
+    unsigned long done, piece;
+
+    for (done = 0; done < size; done += piece) {
+        piece = size - done;
+        if (piece > 0x4000UL)
+            piece = 0x4000UL;
+        if (piece > 0x10000UL - ((base + done) & 0xFFFFUL))
+            piece = 0x10000UL - ((base + done) & 0xFFFFUL);
+        if (pf_read(fd, (void *)(base + done), piece) != piece)
+            return 1;
+    }
+    return 0;
+}
+
+static unsigned short failed(int fd, unsigned short code)
+{
+    if (fd >= 0)
+        pf_close(fd);
+    if (player_h && music_state == MUSIC_NONE) {
+        mm_dispose_handle(player_h);
+        player_h = 0;
+    }
+    if (tune_h) {
+        mm_dispose_handle(tune_h);
+        tune_h = 0;
+    }
+    music_error = code;
+    return code;
+}
+
+unsigned short music_init(void)
+{
+    static unsigned short head[3], places[64];
+    char path[40];
+    unsigned char *code;
+    unsigned short n, k, i, page, err;
+    int fd;
+
+    if (music_state != MUSIC_NONE)
+        return 0;
+    music_error = 0;
+    if (pf_data_path("ntpplayer", path, sizeof path) != 0 || (fd = pf_open(path, PF_READ)) < 0)
+        return failed(-1, 0xE200);
+    if (pf_read(fd, head, 6UL) != 6 || head[0] != 0x504E || head[1] < 64)
+        return failed(fd, 0xE201);
+    err = mm_new_handle((unsigned long)head[1], MUSIC_ID,
+                        attrLocked | attrFixed | attrPage | attrNoCross, 0UL, &player_h);
+    if (err)
+        return failed(fd, 0xE100 | (err & 0xFF));
+    music_player = (unsigned long)*player_h;
+    if (read_far(fd, music_player, (unsigned long)head[1]))
+        return failed(fd, 0xE202);
+    code = (unsigned char *)music_player;
+    page = (unsigned short)(music_player >> 8) & 0xFF;
+    for (n = head[2]; n; n -= k) {
+        k = n > 64 ? 64 : n;
+        if (pf_read(fd, places, (unsigned long)k * 2) != (unsigned long)k * 2)
+            return failed(fd, 0xE202);
+        for (i = 0; i < k; i++) {
+            if (places[i] >= head[1])
+                return failed(fd, 0xE201);
+            code[places[i]] += (unsigned char)page;
+        }
+    }
+    pf_close(fd);
+    music_state = MUSIC_READY;
+    dbg_log("music: the player (%u bytes) at $%06lx", head[1], music_player);
+    return 0;
+}
+
+/* The Sound Tool Set, if it is started, is first to be told of a sound
+ * interrupt and gives what is not its own to a "user" routine; with none,
+ * the system dies: "Unclaimed Sound Interrupt". The player only knows the
+ * firmware's vector ($E1002C), which it points at its handler when it is
+ * given a tune: that handler is made the tool set's user routine as well
+ * (SetUserSoundIRQV, which returns the one before, to be put back). */
+static unsigned short set_user_irq(unsigned long routine, unsigned long *before)
+{
+    unsigned short in[2], out[2], err;
+
+    in[0] = (unsigned short)(routine >> 16);
+    in[1] = (unsigned short)routine;
+    out[0] = out[1] = 0;
+    err = tool_call(0x1308, in, 2, out, 2);
+    if (before)
+        *before = (unsigned long)out[0] | (unsigned long)out[1] << 16;
+    return err;
+}
+
+static unsigned short set_handle_size(Handle h, unsigned long size)
+{
+    unsigned short in[4];
+
+    in[0] = (unsigned short)(size >> 16);
+    in[1] = (unsigned short)size;
+    in[2] = (unsigned short)((unsigned long)h >> 16);
+    in[3] = (unsigned short)(unsigned long)h;
+    return tool_call(0x1902, in, 4, 0, 0);
+}
+
+void music_stop(void)
+{
+    if (music_state != MUSIC_PLAYING)
+        return;
+    ntp_stop(music_player);
+    if (tool_started)
+        set_user_irq(user_before, 0);
+    mm_dispose_handle(tune_h);
+    tune_h = 0;
+    music_song = 0;
+    music_state = MUSIC_READY;
+}
+
+unsigned short music_play_file(const char *name, unsigned short once)
+{
+    char path[40];
+    unsigned long routine;
+    unsigned short err, out[1];
+    long size;
+    int fd;
+
+    music_stop();
+    if (music_state == MUSIC_NONE)
+        return music_error ? music_error : 0xE200;
+    if (pf_data_path(name, path, sizeof path) != 0 || (fd = pf_open(path, PF_READ)) < 0)
+        return failed(-1, 0xE200);
+    size = pf_size(fd);
+    if (size <= 0)
+        return failed(fd, 0xE201);
+    err = mm_new_handle((unsigned long)size, MUSIC_ID, attrLocked | attrFixed, 0UL, &tune_h);
+    if (err)
+        return failed(fd, 0xE100 | (err & 0xFF));
+    music_tune = (unsigned long)*tune_h;
+    music_tune_size = (unsigned long)size;
+    if (read_far(fd, music_tune, (unsigned long)size))
+        return failed(fd, 0xE202);
+    pf_close(fd);
+    music_tail = 0;
+    err = ntp_prepare(music_player, music_tune, 0);
+    if (err)
+        return failed(-1, 0xE300 | (err & 0xFF));
+    out[0] = 0;
+    tool_call(0x0608, 0, 0, out, 1);    /* SoundToolStatus */
+    tool_started = out[0];
+    if (tool_started) {
+        routine = (unsigned long)IRQ_SOUND[1] | (unsigned long)IRQ_SOUND[2] << 8
+                  | (unsigned long)IRQ_SOUND[3] << 16;
+        set_user_irq(routine, &user_before);
+    }
+    ntp_call(music_player, NTP_PLAY, once);
+    /* (the instruments are in the sound chip now: only the notes stay) */
+    if (music_tail > music_tune && music_tail - music_tune < (unsigned long)size)
+        set_handle_size(tune_h, music_tail - music_tune);
+    music_state = MUSIC_PLAYING;
+    music_error = 0;
+    music_changes++;
+    return 0;
+}
+
+unsigned short music_play(unsigned short song)
+{
+    char name[16];
+    unsigned short err;
+
+    if (song == 13)                     /* (a musical instrument used: the ST's tune for 2) */
+        song = 2;
+    if (song == 0 || song > 12) {
+        music_stop();
+        return 0;
+    }
+    if (music_state == MUSIC_PLAYING && song == music_song)
+        return 0;
+    if (music_state == MUSIC_NONE)
+        return music_error;
+    strcpy(name, song_file[song - 1]);
+    strcat(name, ".ntp");
+    err = music_play_file(name, 0);
+    if (err)
+        dbg_log("music: song %u (%s) not played: $%04x", song, name, err);
+    else
+        music_song = song;
+    return err;
+}
+
+void music_shutdown(void)
+{
+    music_stop();
+    if (music_state == MUSIC_NONE)
+        return;
+    mm_dispose_handle(player_h);
+    player_h = 0;
+    music_state = MUSIC_NONE;
+}

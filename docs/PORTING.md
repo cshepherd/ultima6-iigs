@@ -661,9 +661,190 @@ pages in bank 0 or 1; and fill mode, which saves writing the inside of
 a run of one colour, of which this dithered art has few, at the price
 of colour 0 on every line that uses it.
 
+## Music
+
+Not in the game yet: the tunes are made and play on the IIGS under a
+test program.
+
+They come from MIDI files of the game's twelve tunes (`u6midi`, not in
+the repository: somebody's arrangement for General MIDI of what the game
+sends a Roland MT-32) and end as NTP files, which NinjaForce's
+NinjaTracker+ player (`ninjatrackerp.s`, in the Double Dragon port beside
+this one) plays on the sound chip from an interrupt. `make music`:
+
+    u6midi/U6-THEME.MID --tools/music/mid2mod.py--> build/music/U6-THEME.mod
+                        --ntpconverter.php-------> build/music/U6-THEME.ntp
+                                                   build/music/U6-THEME.txt
+
+The module in between is there because NinjaForce's own converter starts
+from one, and because a module can be listened to and changed in any
+tracker. The `.txt` is the converter's account of what it made: every
+instrument's place in the sound chip's memory, a map of that memory, and
+which oscillator plays which track. `build/music/SUMMARY.txt`
+(`tools/music/ntpinfo.py`) is all twelve of them in one table.
+
+What `mid2mod.py` has to do:
+
+- *Find the beat.* The files were played into a sequencer: the notes are
+  a few ticks early or late, and the beat they keep is not the file's
+  (the Theme's is a tracker's 125 a minute at speed 6, the Hornpipe's 140,
+  against the 120 both files claim). The row is the spacing at which the
+  notes' starts line up best (`mid2mod.py --grid`); a note within three
+  ticks of a row is put on it, others are delayed by the tracker's ticks.
+- *Give every note a track.* A channel with n notes at once gets n
+  tracks: 4 to 12 a tune.
+- *Find the instruments.* There are two ways, below.
+
+### The MT-32's own patches
+
+The game's music was written for the MT-32, and `u6midi/README.TXT` lists
+the patch each channel of each tune has on it (the `SONGS` table in
+`mid2mod.py`: 24 patches, 23 of them on channels the files have notes
+on). With a SoundFont of the MT-32 in
+`u6midi` (any `.sf2` there; `MUSIC_SF2`), those are the instruments. The
+one used here is "MT-32 32K" by Ziya Mete Demircan: every patch as
+recordings of single notes half an octave apart, seconds long, 16 bits
+at 32,000 a second, about two megabytes a patch. It is somebody's work
+and not in the repository, and neither is anything cut from it: the
+modules and NTP files are made in `build/`, like everything else that
+comes from the game's own files.
+
+A tune's instruments together get 48 KB of 8 bits. `sf2.py` reads the
+SoundFont; `sampler.py` keeps of a recording:
+
+- its *beginning* as it is, 2 or 4 KB of it (a tenth to a third of a
+  second): the pluck, the breath, the blare, where an instrument is most
+  itself;
+- then a *loop* of 2 or 4 KB: a stretch of the note once it has settled,
+  which the chip plays round for as long as the note is held;
+- and how loud the recording is from there on, with what the SoundFont's
+  volume envelope does to it (a piano there is a short recording and an
+  envelope that lets it die). That becomes the tracker's volume commands:
+  a guitar's loop is at 0.55 of its full volume after 100 ms and 0.13
+  after 300, a string section's stays where it is.
+
+A recording with no loop in it (plucked strings, drums) is played once,
+to its end, shortened if it must be.
+
+Everything is resampled so that one cycle of the note is a power of two
+of samples, 8 to 256 by its octave. A loop of a power of two then holds
+whole cycles, which is the only kind of loop the chip can play seamlessly
+(its loops are powers of two from 256 bytes up), and the note is in tune
+with a module's periods. The loop begins where the wave rises through
+zero and its end is faded into what came before it, so that going round
+does not click.
+
+How many recordings of a patch are kept, and how long the pieces are, is
+whatever fits: `CUTS` in `mid2mod.py` goes from every recording the tune's
+notes fall on, with 8 KB of beginning, down to one for every two octaves
+with 1 KB, and takes the first that goes into the memory the way the
+converter will lay it out (the largest first, each at a multiple of the
+power of two that holds it; `fits()` does the same sum). Britannia, all
+organ, gets eight recordings of it with 4 KB of beginning each; the
+Theme, four patches on twelve tracks, gets ten samples fourteen
+semitones apart with 2 KB.
+
+A beginning and a loop are two instruments to the chip, on two
+oscillators, the first handing over to the second: so a track takes two
+oscillators, or one where its instrument is played once.
+
+| File | Tune | Tracks | Seconds | NTP bytes | Sound RAM, KB | Oscillators | The MT-32's patches (samples) |
+|---|---|---:|---:|---:|---:|---:|---|
+| U6-THEME | THEME | 12 | 119 | 90,277 | 40 | 20 | Pizzicato (2), SynBass1 (3), SynBrass2 (2), SynBrass3 (3) |
+| U6-BOOT | BOOTUP | 5 | 64 | 60,436 | 48 | 10 | WarmBell (6) |
+| U6-INTRO | INTRO | 8 | 41 | 46,516 | 34 | 14 | ElecGtr1 (2), ElecGtr2 (2), TaikoRim (5) |
+| U6-CREAT | CREATE | 5 | 96 | 47,390 | 30 | 10 | Chorale (1), HonkyTonk (4) |
+| U6-FORES | FOREST | 7 | 90 | 68,367 | 48 | 14 | ElecGtr1 (3), Guitar2 (5) |
+| U6-HORNP | HORNPIPE | 4 | 41 | 56,405 | 48 | 8 | ElecGtr1 (2), Guitar2 (3), Trumpet1 (3) |
+| U6-MELEE | MELEE | 4 | 64 | 52,282 | 42 | 8 | Clavi1 (1), Harpsi2 (1), StrSect3 (3), SynBrass4 (2) |
+| U6-STONE | STONES | 5 | 151 | 61,258 | 36 | 10 | HarmoPan (2), HonkyTonk (4) |
+| U6-DUNG | DUNGEON | 7 | 54 | 54,910 | 34 | 13 | Contrabass (4), DeepSnare (1), WarmBell (1) |
+| U6-BRIT | BRITANNIA | 8 | 38 | 65,307 | 48 | 16 | PipeOrg2 (8) |
+| U6-GARG | GARGOYLE | 5 | 38 | 46,925 | 36 | 10 | ElecPiano4 (2), FunnyVox (4) |
+| U6-END | ENDGAME | 6 | 38 | 57,823 | 44 | 10 | BrsSect1 (2), FunnyVox (1), PipeOrg2 (2), Pizzicato (2) |
+
+### Room for sound effects and speech
+
+The sound chip has 64 KB of memory and 32 oscillators, and music is not
+all the game will want them for. So no tune's instruments reach into the
+last 16 KB, $C000 to $FFFF (`MUSIC_RESERVE`), and `make music` fails if
+one does (`ntpinfo.py --reserve`), or if the converter had to stream an
+instrument from main memory. The player writes to the chip's memory only
+where a tune's instruments are, and to its first page: the reserve stays
+as it is from one tune to the next. `ntp_test.py --reserve` checks that
+on the machine: the test program fills $C000 up with a pattern before
+the player is given the tune, and after the tune has been played and
+stopped not one byte of it may be different.
+
+What the player's own way of playing a sound alongside the music needs
+(`NTPstreamsound`: a sound of any length in main memory, fed through the
+chip a piece at a time) is 512 bytes of that memory at a multiple of 512,
+one oscillator to keep time and one or more to play. The reserve is 32
+such places; the tune that takes the most oscillators, the Theme, has 0
+to 19, the player's clock is 31, and 20 to 30 are free. Sounds short
+enough can also lie in the reserve whole, and be started with no
+streaming at all.
+
+### Made instruments
+
+Without a SoundFont (`make MUSIC_SF2= music`) the instruments are made
+(`waves.py`): tables of whole cycles added up from an instrument's
+harmonics, one table for each octave, its rise and fall over a note all
+in the tracker's volume commands, drums as short sounds of their own.
+They follow the MIDI files' General MIDI programs, which are the
+arranger's choices and not always the game's; a channel is given another
+with `mid2mod.py --program CHANNEL=TIMBRE`. Every track then takes one
+oscillator, and the twelve NTP files are 452 KB together instead of
+691 KB. These were made without being heard. Nothing sizes them to the
+reserve, but they keep out of it (the Theme's reach $A1FF), and
+`make music` checks them the same.
+
+### Checks
+
+Two (`make test-music`). `modplay.py --against` reads a module's
+notes back out of its patterns and sets them beside the MIDI file's: for
+each pitch the same notes in the same order, none more than 30 ms from
+where the file has it (13 at most, here). And `tests/music/ntp_test.py`
+plays a tune on the IIGS in MAME with the player itself and listens: the
+recording, cut into fifths of a second and each measured for how much of
+each of the twelve notes is in it, must agree with the same module
+played on this machine by `modplay.py`. All twelve do, whole
+(0.94 to 0.99 of 1 on average, 0.91 at the worst in any ten seconds,
+the player 0.4 to 0.6 percent fast); the two the suite runs are the
+Hornpipe and the Theme.
+
+Neither check has ears. Whether a trumpet cut down to 6 KB still sounds
+like the MT-32's is for whoever listens to say: `ntp_test.py --keep
+OUT.m4a` keeps what the machine played.
+
+What was found on the way, for whoever plays these in the game:
+
+- `NTPstop` can kill the system: "Unclaimed Sound Interrupt". It halts
+  its oscillators, gives the sound interrupt back to the firmware and
+  lets interrupts in again, and an interrupt the chip had already asked
+  for then goes to the firmware, which knows nothing of it. The test
+  program halts every oscillator and reads the chip's interrupt register
+  until none is waiting, with interrupts off, before it calls the
+  player's stop (`tests/music/ntp_call.s`).
+- The player is assembled for $0F0000. The test asks the Memory Manager
+  for that address and gets it; a game cannot count on that.
+- A tune of more than 64 KB (the Theme) lies across two banks, which the
+  player does not mind, but it has to be read in pieces that end at the
+  bank's end: fcc's pointer arithmetic does not carry into the bank byte.
+- The player's clock is an oscillator of the sound chip and cannot be
+  set to every rate: at 120 beats a minute it runs about half a percent
+  fast.
+- The Sound Tool Set is not started when GS/OS boots straight into a
+  program. If it were (from the Finder, perhaps: not tried), it and not
+  the firmware would be first to see the sound interrupt, and the player
+  would have to be made its "user" routine (SetUserSoundIRQV); the test
+  program does that when the tool set says it is started.
+
 ## What is missing
 
-- Sound, by plan.
+- Sound in the game. The music is converted and plays on the IIGS by
+  itself ("Music", above); nothing in the game starts it yet, and there
+  are no sound effects.
 - Transfer a Character (from an Ultima V disk) in the introduction's
   menu: not planned.
 - Untried: most of the quest, most of what is for sale (random talks

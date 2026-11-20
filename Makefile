@@ -47,7 +47,7 @@ VOL       := ULTIMA6
 # (a volume half filled, say).
 .DELETE_ON_ERROR:
 
-.PHONY: all test test-host test-gsos test-game test-oracle test-data test-state test-play test-ending test-intro test-st shot run function-map release test-release release-shot clean
+.PHONY: music test-music all test test-host test-gsos test-game test-oracle test-data test-state test-play test-ending test-intro test-st shot run function-map release test-release release-shot clean
 all: $(B)/Ultima6 $(B)/ultima6.po $(B)/sys.po
 
 # ---- the original game files ------------------------------------------------
@@ -62,6 +62,10 @@ FCC_RT     := asm/crt0gs.s asm/gs_glue.s tools/fcc/fccbuild.py tools/fcc/fcc_omf
               tools/fcc/fcc_engine.py $(FGX)/toolchain/fcc
 PLATFORM_C := src/platform/gsos/gsos.c src/platform/gsos/gsfile.c \
               src/platform/iigs/pfile.c src/platform/iigs/tool.c
+# The background music: NinjaTracker's player loaded and called ("the
+# music", below, makes the player's file and the tunes).
+MUSIC_C    := src/platform/iigs/bgmusic.c
+MUSIC_ASM  := asm/bgmusic.s
 HEADERS    := $(wildcard include/*.h src/engine/*.h src/platform/*/*.h)
 
 # enum ID_<case> for a probe, from its cases header (fcc has no ##).
@@ -135,8 +139,8 @@ $(B)/gen/pointer_tab.h: tools/u6/pointer.py
 # src/game is the game itself, from the MS-DOS source (tools/u6/import_pc.py);
 # src/engine and src/platform are what it stands on here.
 GAME_C    := $(wildcard src/game/*.c) $(wildcard src/engine/*.c) src/platform/iigs/video.c \
-             src/platform/iigs/dbglog.c $(PLATFORM_C)
-GAME_ASM  := asm/gs_glue.s $(if $(filter c,$(GR)),,asm/gr_blit.s asm/objlist.s)
+             src/platform/iigs/dbglog.c $(MUSIC_C) $(PLATFORM_C)
+GAME_ASM  := asm/gs_glue.s $(MUSIC_ASM) $(if $(filter c,$(GR)),,asm/gr_blit.s asm/objlist.s)
 GAME_DEFS := $(if $(filter c,$(GR)),-DGR_C -DOBJ_C)
 GAME_INC  := -Isrc/game -Isrc/engine -Isrc/platform/iigs -Iinclude
 HEADERS   += $(wildcard src/game/*.h)
@@ -151,8 +155,8 @@ $(B)/Ultima6: $(GAME_C) $(GAME_ASM) $(HEADERS) $(FCC_RT) $(B)/gen/pixmap_tab.h $
 # The ST's END.PRG as a program of its own (src/ending), on what the ST's
 # picture programs share (src/cine). The game quits into it.
 ENDING_C   := src/ending/ending.c src/cine/cine.c src/cine/mvn.c src/engine/farmem.c src/engine/lzw.c \
-              src/platform/iigs/video.c src/platform/iigs/dbglog.c $(PLATFORM_C)
-ENDING_ASM := asm/gs_glue.s asm/cine_blit.s
+              src/platform/iigs/video.c src/platform/iigs/dbglog.c $(MUSIC_C) $(PLATFORM_C)
+ENDING_ASM := asm/gs_glue.s asm/cine_blit.s $(MUSIC_ASM)
 HEADERS    += src/cine/cine.h
 
 $(B)/Ending: $(ENDING_C) $(ENDING_ASM) $(HEADERS) $(FCC_RT) $(B)/gen/end_text.h
@@ -166,8 +170,8 @@ $(B)/Ending: $(ENDING_C) $(ENDING_ASM) $(HEADERS) $(FCC_RT) $(B)/gen/end_text.h
 # It quits into the game.
 INTRO_C   := src/intro/intro.c src/cine/stage.c src/cine/text.c src/cine/mvn.c src/engine/farmem.c \
              src/engine/lzw.c \
-             src/platform/iigs/video.c src/platform/iigs/dbglog.c $(PLATFORM_C)
-INTRO_ASM := asm/gs_glue.s asm/cine_blit.s asm/cine_intro.s
+             src/platform/iigs/video.c src/platform/iigs/dbglog.c $(MUSIC_C) $(PLATFORM_C)
+INTRO_ASM := asm/gs_glue.s asm/cine_blit.s asm/cine_intro.s $(MUSIC_ASM)
 HEADERS   += src/cine/stage.h
 
 # (make INTRO_DEFS=-DSTAGE_STATS, after touching src/cine/stage.c: a test's
@@ -372,6 +376,76 @@ test-intro: $(B)/sys-intro.po $(B)/sys.po $(B)/ultima6.po
 	$(PY) tests/game/intro_chain.py --build $(B)
 
 test-st: test-oracle test-data test-state test-play test-ending test-intro
+
+# ---- music ------------------------------------------------------------------
+
+# The game's tunes, from MIDI files of them (MUSIC_SRC: not in the
+# repository, like the rest of the game's data) to modules and from those
+# to NinjaTracker's NTP files, which its player plays on the IIGS's sound
+# chip. tools/music/mid2mod.py makes the module and its instruments;
+# NinjaForce's own converter (NTP_SRC, a NinjaTracker+ distribution; PHP)
+# makes the NTP file and says in the .txt beside it what it did. Every
+# instrument must fit the sound chip's memory as it is: nothing streamed.
+# MUSIC_SF2: a SoundFont of the Roland MT-32, which the game's music was
+# written for; the instruments are then cut from it (the first .sf2 in
+# MUSIC_SRC, if there is one; `make MUSIC_SF2= music` for the made ones).
+# MUSIC_RESERVE: bytes at the top of the sound chip's 64 KB that no tune's
+# instruments may lie in ($$C000 up, a quarter of it): the game's, for
+# sound effects and speech streamed through it or kept there. The player
+# writes only where a tune's instruments are, so it stays as it is from
+# tune to tune. $(B)/music/SUMMARY.txt has what each tune takes and
+# leaves; the converter's own account of a tune is the .txt beside it.
+MUSIC_SRC  ?= u6midi
+MUSIC_SF2  ?= $(firstword $(wildcard $(MUSIC_SRC)/*.sf2))
+MUSIC_RESERVE ?= 16384
+NTP_SRC    ?= $(HOME)/Desktop/work/gs-mcp/data/examples/ninjatrackerplus
+# The player's source (Merlin32): assembled as it is, to run at $$0F0000.
+NTP_PLAYER_SRC ?= $(HOME)/Desktop/work/ddiigs/src/ninjatrackerp.s
+MUSIC_TOOLS := tools/music/mid2mod.py tools/music/waves.py tools/music/midi.py tools/music/sampler.py \
+               tools/music/sf2.py
+TUNES      := $(patsubst $(MUSIC_SRC)/%.MID,%,$(wildcard $(MUSIC_SRC)/*.MID))
+
+$(B)/music/%.mod: $(MUSIC_SRC)/%.MID $(MUSIC_TOOLS) $(MUSIC_SF2)
+	@mkdir -p $(@D)
+	$(PY) tools/music/mid2mod.py $< $@ $(if $(MUSIC_SF2),--sf2 "$(MUSIC_SF2)" --reserve $(MUSIC_RESERVE))
+
+$(B)/music/%.ntp: $(B)/music/%.mod
+	php -d error_reporting='E_ALL&~E_DEPRECATED' $(NTP_SRC)/ntpconverter.php $< STREAM_FORBIDDEN > $(B)/music/$*.txt \
+	    || { cat $(B)/music/$*.txt; exit 1; }
+	@grep -q "streamed=yes" $(B)/music/$*.txt && { echo "$*: an instrument is streamed"; exit 1; } || true
+
+music: $(TUNES:%=$(B)/music/%.ntp)
+	@$(PY) tools/music/ntpinfo.py $(B)/music $(B)/music/SUMMARY.txt --reserve $(MUSIC_RESERVE)
+
+# The player, from its source, with the list of what in it depends on where
+# it is loaded (tools/music/ntpreloc.py: copies of the source are assembled
+# in a folder of the build's, since Merlin 32 writes beside what it
+# assembles). This is DATA/NTPPLAYER.
+$(B)/music/ntpplayer: $(NTP_PLAYER_SRC) tools/music/ntpreloc.py
+	@mkdir -p $(B)/music/player
+	$(PY) tools/music/ntpreloc.py $< $(B)/music/player $@
+
+# A program that plays one of them with the player itself, for the test.
+NTP_TEST_SRC := tests/music/ntp_main.c src/platform/iigs/dbglog.c $(MUSIC_C) $(PLATFORM_C) asm/gs_glue.s \
+                $(MUSIC_ASM) tests/music/ntp_call.s
+
+$(B)/music/ntptest: $(NTP_TEST_SRC) $(HEADERS) $(FCC_RT)
+	@mkdir -p $(@D)
+	$(FCC_BUILD) --express -o $@ --map $(B)/music/ntptest.map --work $(B)/music/work-ntp \
+	    -Isrc/engine -Isrc/platform/iigs -Iinclude -I$(B)/gen $(NTP_TEST_SRC)
+
+$(B)/music/sys-ntp.po: $(B)/music/ntptest tools/gsos_image.sh
+	tools/gsos_image.sh $(GSOS_DISK) $< $@
+
+# Every note of each MIDI file is in its module, at its pitch and time
+# (tools/music/modplay.py --against); and two of the tunes are played on
+# the IIGS in MAME by NinjaTracker's player and listened to: the same
+# notes at the same times as the module (tests/music/ntp_test.py).
+test-music: music $(B)/music/sys-ntp.po $(B)/music/ntpplayer $(B)/ultima6.po
+	@for t in $(TUNES); do $(PY) tools/music/modplay.py $(B)/music/$$t.mod --against $(MUSIC_SRC)/$$t.MID \
+	    | grep against || exit 1; done
+	$(PY) tests/music/ntp_test.py --build $(B) --song U6-HORNP --seconds 30 --reserve $(MUSIC_RESERVE)
+	$(PY) tests/music/ntp_test.py --build $(B) --song U6-THEME --seconds 40 --reserve $(MUSIC_RESERVE)
 
 shot: $(B)/sys.po $(B)/ultima6.po
 	$(PY) tools/run_game.py --build $(B) --wait 25 --shot $(B)/shot.png

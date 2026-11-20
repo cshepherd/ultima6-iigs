@@ -25,6 +25,7 @@
 #include "iigs_tool.h"
 #include "gsos.h"
 #include "dbglog.h"
+#include "bgmusic.h"
 #include "end_text.h"
 
 #define END_READY 0x5536                /* what the test's runner waits for in end_state */
@@ -270,8 +271,9 @@ static void ending(void)
             cine_flush();
             flag = 1;
         }
-        if (stage == 0xC && flag != 2) {    /* and opens (the ST starts tune 12) */
+        if (stage == 0xC && flag != 2) {    /* and opens */
             pause(5);
+            music_play(12);             /* "end" */
             cine_draw(0x85, 0x17, CODEX_OPEN, 0x5D);
             window();
             cine_flush();
@@ -291,9 +293,10 @@ static void ending(void)
             got = cine_poll();
         got = cine_poll();
         if (got != 0 || moving == 0) {
-            if (stage + 1 == 6) {       /* (the ST starts tune 11) */
+            if (stage + 1 == 6) {
                 stage = 6;
                 show_message(7);
+                music_play(11);         /* "gargoyle" */
                 y = 0x7D;
             } else if (stage + 1 == 7) {
                 stage = 7;
@@ -319,6 +322,7 @@ static void ending(void)
     cine_flush();
     while (cine_poll() == 0)
         ;
+    music_play(0);
 }
 
 /* ---- the program ---- */
@@ -342,7 +346,7 @@ static u16 read_words(const char *name, u16 *out, u16 most)
 int main(void)
 {
     u16 id = MM_AUX(mm_master_id(), 2);
-    u16 n, err, paced;
+    u16 n, err, paced, music;
 
     far_init(id);
     err = video_init(id);
@@ -353,8 +357,9 @@ int main(void)
     }
     n = read_words("endtest", test, 4 + MAX_POLLS);
     paced = n < 4 || (test[3] & 0x8000) != 0;   /* (a test keeps the ST's pace only if it says so) */
+    music = n < 4 || (test[3] & 0x4000) != 0;   /* (and has the music played only if it says so) */
     if (n >= 4)
-        test[3] &= 0x7FFF;
+        test[3] &= 0x3FFF;
     if (n >= 4 && test[3] <= MAX_POLLS && n >= 4 + test[3]) {
         days = test[0];
         months = test[1];
@@ -362,6 +367,7 @@ int main(void)
         cine_script(test + 4, test[3]);
     } else {
         paced = 1;
+        music = 1;
     }
     cine_pace(paced);
     /* The time the game left (a test with $FFFF days wants it too: one
@@ -382,11 +388,15 @@ int main(void)
         dbg_log("the ending's font or pictures could not be read: $%04x", pf_last_error());
         end_error = 0xE001;
     } else {
+        if (music)
+            music_init();
+        music_play(10);                 /* "brit", as the ST's main() starts it */
         ending();
     }
     end_state = END_READY;
     while (cine_script_done())          /* a test: here for the pictures to be fetched */
         ;
+    music_shutdown();
     video_shutdown();
     mm_dispose_all(id);
     end_state = END_DONE;

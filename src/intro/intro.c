@@ -23,6 +23,7 @@
 #include "gsos.h"
 #include "iigs_tool.h"
 #include "dbglog.h"
+#include "bgmusic.h"
 #include "intro_text.h"
 
 #define IN_READY 0x5536                 /* a test's script is over: the pictures can be fetched */
@@ -1020,6 +1021,7 @@ static void PlayIntroScenes(void)
     MsgSurface.base = BackgroundPtr;
     PollAbortKey();
     if (!AbortFlag) {
+        music_play(2);                  /* "bootup" */
         sg_load(LIB_SCENE, "intro1.shp");
         sg_picture(sg_drawn(), "intro1a.pic");          /* "ORIGIN" */
         ScreenSurface.base = sg_flip();
@@ -1059,6 +1061,7 @@ out:
     sg_fill(&ScreenSurface, 0);
     ScreenSurface.base = sg_flip();
     sg_palette(PALETTE(0));
+    music_play(0);
 }
 
 /* ---- the introduction (PlayIntroOpening, text+0x4ec2) ---- */
@@ -1207,6 +1210,7 @@ static void PlayIntroOpening(void)
     sg_fill(&WorkSurface, 0);
     sg_load(LIB_SCENE, "intro.shp");
     sg_palette(PALETTE(2));
+    music_play(3);                      /* "intro" */
     W(0, 0, 6);
     W(0, 0x70, 5);
     ScreenSurface.base = sg_flip();
@@ -1616,6 +1620,7 @@ out:
     sg_palette(PALETTE(0));
     AbortFlag = 0;
     MenuDrawn = 0;
+    music_play(0);
 }
 
 /* ---- the main menu (MainMenu, text+0xaa8) ---- */
@@ -1637,6 +1642,7 @@ static s16 MainMenu(void)
 
     sg_load(LIB_SCENE, "mainmenu.shp");
     sg_load(LIB_SECOND, "title.shp");
+    music_play(1);                      /* "ultima", unless it plays already */
     sg_palette(PALETTE(5));
     if (!MenuDrawn) {
         t.base = WorkSurface.base;
@@ -1701,12 +1707,23 @@ static s16 MainMenu(void)
             case 'I': chosen = 0; done = 1; break;
             case 'J': chosen = 4; done = 1; break;
             case 'T': chosen = 2; done = 1; break;
+            /* (the menu plays any of the game's songs: 1 to 9, then 0,
+             * minus and equals for the tenth to the twelfth) */
+            case '1': case '2': case '3': case '4': case '5':
+            case '6': case '7': case '8': case '9':
+                music_play(key - '0');
+                break;
+            case '0': music_play(10); break;
+            case '-': music_play(11); break;
+            case '=': music_play(12); break;
             }
         }
         if ((sg_mouse_left || sg_mouse_right) && on_line)
             done = 1;
     }
     sg_mouse_hide();
+    if (chosen != 3)                    /* (it plays on under the acknowledgements) */
+        music_play(0);
     return chosen;
 }
 
@@ -2661,6 +2678,7 @@ static u16 CreateCharacter(void)
     sg_palette(PALETTE(6));
     sg_draw(&WorkSurface2, WorkSurface2.left, WorkSurface2.top, LIB_SCENE, 0);
     PortraitBase = 0;
+    music_play(4);                      /* "create" */
     begin_anew = 0;                     /* (IIGS: "a new game", above) */
     if (game_in_progress() && have_new_game()) {
         if (AskBeginAnew())
@@ -2676,12 +2694,16 @@ static u16 CreateCharacter(void)
         if (ConfirmCharacter())
             break;
     }
-    if (!gave_up)
-        return MeetTheGypsy();
+    if (!gave_up) {
+        gave_up = MeetTheGypsy();
+        music_play(0);
+        return gave_up;
+    }
     ClipSurface.base = ScreenSurface.base;
     sg_fill(&ClipSurface, 0);
     sg_copy(&saved, &ClipSurface);
     ScreenSurface.base = sg_flip();
+    music_play(0);
     MenuDrawn = 0;
     return 1;
 }
@@ -2841,6 +2863,7 @@ static void leave(u16 id, const char *next)
         sg_script_over();
     if (next && gs_quit_into(next) != 0)
         dbg_log("no path to %s", next);
+    music_shutdown();
     video_shutdown();
     mm_dispose_all(id);
     intro_state = IN_DONE;
@@ -2849,7 +2872,7 @@ static void leave(u16 id, const char *next)
 int main(void)
 {
     u16 id = MM_AUX(mm_master_id(), 2);
-    u16 n, err, quit = 0, paced;
+    u16 n, err, quit = 0, paced, music;
     u32 ticks = 0;
 
     far_init(id);
@@ -2861,7 +2884,8 @@ int main(void)
     }
     n = read_words("introtest", test, 2 + 5 * MAX_STEPS);
     paced = n >= 2 && (test[1] & 0x8000) != 0;   /* (a test that wants the ST's pace kept) */
-    test[1] &= 0x7FFF;
+    music = n < 2 || (test[1] & 0x4000) != 0;    /* (and one that wants the music played) */
+    test[1] &= 0x3FFF;
     if (n >= 2 && test[1] && test[1] <= MAX_STEPS && n >= 2 + 5 * test[1]) {
         sg_seed((u32)test[0]);
         sg_script(test + 2, test[1]);
@@ -2870,8 +2894,11 @@ int main(void)
         mt_get_tick(&ticks);
         sg_seed(ticks & 0xFFFF);
         paced = 1;
+        music = 1;
     }
     sg_pace(paced);
+    if (music)
+        music_init();
     if (!sg_init() || !sg_load(LIB_BLOCKS, "blocks.shp")) {
         dbg_log("the introduction's pages or pictures could not be had: $%04x", pf_last_error());
         intro_error = 0xE001;
