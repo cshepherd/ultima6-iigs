@@ -111,6 +111,7 @@ void GameExit(int code)
     music_shutdown();
     video_shutdown();
     mm_dispose_all(MM_AUX(mm_master_id(), 2));
+    gs_screen_settle();                 /* (unless the ending comes next) */
     u6_state = U6_DONE;
     port_exit_to_loader(code);
 }
@@ -118,7 +119,7 @@ void GameExit(int code)
 /* The quest is done (src/game/seg_0903.c C_0903_0A1E). The ST's game
  * hands its loader the time it took and ends, and the loader runs END.PRG
  * with it; here the time goes to DATA/ENDTIME (three words: days, months,
- * years) and the game quits into the program Ending (src/ending). */
+ * years) and the game quits into the program U6End (src/ending). */
 void port_run_ending(int days, int months, int years)
 {
     static u16 t[3];
@@ -133,7 +134,7 @@ void port_run_ending(int days, int months, int years)
         pf_write(fd, t, 6UL);
         pf_close(fd);
     }
-    if (gs_quit_into("Ending") != 0)
+    if (gs_quit_into("U6End") != 0)
         dbg_log("no path to the ending");
     GameExit(0);
 }
@@ -144,6 +145,7 @@ int main(void)
     u32 t0 = 0, t1 = 0, mem = 0;
     u16 key, screen;
 
+    gs_screen_black();                  /* (the border; the text screen when quitting into the ending) */
     far_init(id);
     screen = !fail("video", video_init(id));
     if (screen && !fail("tiles", tiles_load(id))) {
@@ -187,6 +189,7 @@ int main(void)
     music_shutdown();
     video_shutdown();
     fail("DisposeAll", mm_dispose_all(id));
+    gs_screen_settle();
     u6_state = U6_DONE;
     return u6_error;
 }

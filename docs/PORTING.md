@@ -404,7 +404,7 @@ trusting the screen.
 ## The ending
 
 `END.PRG` is the third of the ST's programs: its loader runs it when
-the game ends, with the time the quest took. Here it is `Ending`
+the game ends, with the time the quest took. Here it is `U6End`
 (`src/ending/ending.c`, `END.PRG`'s `main` and `ShowMessage` read from
 the decompilation), and the game quits into it (`C_0903_0A1E`; GS/OS
 starts the program named in QuitGS's block), leaving the time in
@@ -447,7 +447,7 @@ menu, character creation, the introduction, the acknowledgements. Here it
 is `Intro` (`src/intro/intro.c`), all of it but "Transfer a Character"
 (from an Ultima V disk), whose menu line does nothing. It quits into the
 game as the game quits into its ending; on the release volume it is the
-program one starts (`Ultima6`, with the game as `Game` beside it), as
+program one starts (`Ultima6`, with the game as `U6Game` beside it), as
 the ST's loader starts `U.PRG`. Its functions are `U.PRG`'s, under the
 names the decompilation gives them, and a faithful copy matters more
 here than in the ending: the program keeps a dozen rectangle records

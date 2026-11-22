@@ -181,6 +181,25 @@ gs_unshield     PHB
                 PLB
                 RTL
 
+; void gs_colours(unsigned short text_bg, unsigned short border): the
+; text screen's colours ($E0C022: text in the high nibble, background in
+; the low) and the border's (the low nibble of $E0C034, 0-15; its high
+; nibble is the clock chip's and is kept). Byte stores: $C023 and $C035
+; beside them are the interrupt and shadow registers.
+                FGX2_EXPORT gs_colours
+gs_colours      PHP                             ; (the arguments now at 5,S and 7,S)
+                SEP     #$20
+                MX      %10
+                LDA     5,S
+                STAL    $E0C022
+                LDAL    $E0C034
+                AND     #$F0
+                ORA     7,S
+                STAL    $E0C034
+                PLP
+                MX      %00
+                RTL
+
 ; void far_clear(void *p, unsigned long size): size bytes (even, at most
 ; 65536, inside one bank) at p to 0, for far_alloc (src/engine/farmem.c).
 ; fcc's own loop took half a second a bank at 2.8 MHz.

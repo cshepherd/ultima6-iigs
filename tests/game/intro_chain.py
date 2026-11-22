@@ -12,7 +12,7 @@ saved game loaded.
 
 --volume: the game's volume, instead of BUILD/ultima6.po. The release
 volume (BUILD/release/ultima6.po) has the introduction as its "Ultima6"
-and the game as "Game", and the introduction must find it under that
+and the game as "U6Game", and the introduction must find it under that
 name.
 
 IIGS only. The pictures of the introduction are tools/oracle/intro_test.py's

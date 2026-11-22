@@ -348,9 +348,11 @@ int main(void)
     u16 id = MM_AUX(mm_master_id(), 2);
     u16 n, err, paced, music;
 
+    gs_screen_black();                  /* (as the game left it, if it came from there) */
     far_init(id);
     err = video_init(id);
     if (err) {
+        gs_screen_settle();
         end_error = err;
         end_state = END_DONE;
         return (int)err;
@@ -399,6 +401,7 @@ int main(void)
     music_shutdown();
     video_shutdown();
     mm_dispose_all(id);
+    gs_screen_settle();
     end_state = END_DONE;
     return (int)end_error;
 }

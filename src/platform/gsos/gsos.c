@@ -49,3 +49,31 @@ void qd_unshield(void)
 {
     gs_unshield();
 }
+
+/* While one of our programs quits into the next (the introduction into
+ * the game, the game into its ending), GS/OS shows the text screen: black
+ * on black inside a black border, it is not seen. The colours stay so
+ * after the last of ours has gone, so they are put back then. */
+void gs_screen_black(void)
+{
+    gs_colours(0x00, 0);
+}
+
+/* On the way out: unless another of our programs comes next, the
+ * Control Panel's text, background and border colours (battery RAM
+ * parameters $1A, $1B and $1C, after the two serial ports' $00-$17 and
+ * the display's type and columns: Misc Tools' ReadBParam). */
+void gs_screen_settle(void)
+{
+    unsigned short in[1], out[1], c[3], i;
+
+    if (gs_quit_parms[0])               /* (gs_quit_into: one comes next) */
+        return;
+    for (i = 0; i < 3; i++) {
+        in[0] = 0x1A + i;
+        if (tool_call(0x0C03, in, 1, out, 1) != 0)
+            return;
+        c[i] = out[0] & 15;
+    }
+    gs_colours((unsigned short)(c[0] << 4 | c[1]), c[2]);
+}

@@ -23,7 +23,7 @@ Milestones are the plan's (section 3).
 
 The ending is there: when the quest is done ("The Codex has
 vanished!", as on the ST) the game quits into a second program,
-`Ending`, the ST's `END.PRG`: its pictures, its words, how long the
+`U6End`, the ST's `END.PRG`: its pictures, its words, how long the
 quest took. Run beside the original with the same keys at the same
 moments, every picture it shows is the ST's pixel for pixel
 (`make test-ending`).
@@ -49,7 +49,7 @@ storm seen from the door: a little over half its speed there).
 
 On the release volume (`make release`) the program to start, `Ultima6`,
 is this introduction, as on the ST; "Journey Onward" goes on into the
-game (`Game` beside it), and the game into the ending. The volume the
+game (`U6Game` beside it), and the game into the ending. The volume the
 tests use has the game as `Ultima6` and the introduction as `Intro`,
 and `make run` starts the game directly.
 
@@ -204,7 +204,7 @@ keyboard, so the game's Control-H ("help") is not to be had.
 `make run` starts the game in a MAME window. For a real IIGS or another
 emulator, `make release` leaves `build/release/ultima6.po`: a ProDOS
 volume with the program to start, `Ultima6` (the introduction and its
-menu), the two it goes on into, `Game` and `Ending`, and their `DATA`
+menu), the two it goes on into, `U6Game` and `U6End`, and their `DATA`
 folder (`ultima6.hdv` beside it is the same bytes, the name a CFFA3000
 wants). It has the PC-98 edition's look (above), so its disks must be
 in `pc98/`; `make release RELEASE_LOOK=st` makes it with the ST's. Mount

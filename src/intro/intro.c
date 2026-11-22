@@ -5,7 +5,7 @@
  * Acknowledgements, Journey Onward), and from there into GAME.PRG. Here
  * it is the program Intro, which quits into the game the same way the
  * game quits into its ending. On the release volume it is the program
- * one starts, "Ultima6", and the game is "Game" beside it.
+ * one starts, "Ultima6", and the game is "U6Game" beside it.
  *
  * The functions are U.PRG's (../ultimavi-decomp decomp/U.c), under the
  * names its symbols give them, each with where it is in that program. It
@@ -2854,12 +2854,12 @@ static u16 read_words(const char *name, u16 *out, u16 most)
     return (u16)(n >> 1);
 }
 
-/* The game's program: "Game" where the introduction is the program that
+/* The game's program: "U6Game" where the introduction is the program that
  * is started (the release volume: this program is its "Ultima6"), else
  * "Ultima6" (the volume the tests use, where this program is "Intro"). */
 static const char *game_program(void)
 {
-    return gs_beside("Game") ? "Game" : "Ultima6";
+    return gs_beside("U6Game") ? "U6Game" : "Ultima6";
 }
 
 static void leave(u16 id, const char *next)
@@ -2871,6 +2871,7 @@ static void leave(u16 id, const char *next)
     music_shutdown();
     video_shutdown();
     mm_dispose_all(id);
+    gs_screen_settle();                 /* (unless the game comes next) */
     intro_state = IN_DONE;
 }
 
@@ -2880,9 +2881,11 @@ int main(void)
     u16 n, err, quit = 0, paced, music;
     u32 ticks = 0;
 
+    gs_screen_black();                  /* (the border, and the text screen when quitting into the game) */
     far_init(id);
     err = video_init(id);
     if (err) {
+        gs_screen_settle();
         intro_error = err;
         intro_state = IN_DONE;
         return (int)err;

@@ -208,8 +208,8 @@ $(B)/music/SILENCE.mod: tools/music/silence.py
 # The volume as it would be installed: the programs beside their DATA folder.
 $(B)/ultima6.po: $(B)/Ultima6 $(B)/Ending $(B)/Intro $(B)/data/manifest.txt $(GSDATA) $(GSMUSIC) tools/make_volume.sh
 	tools/make_volume.sh $@ $(VOL) $(B)/data $(B)/Ultima6 $(B)/gsdata $(if $(GSMUSIC),$(B)/gsmusic)
-	@mkdir -p $(B)/stage && cp $(B)/Ending $(B)/stage/Ending\#B30000 && cp $(B)/Intro $(B)/stage/Intro\#B30000
-	$(CADIUS) ADDFILE $@ /$(VOL)/ $(B)/stage/Ending\#B30000 --quiet >/dev/null
+	@mkdir -p $(B)/stage && cp $(B)/Ending $(B)/stage/U6End\#B30000 && cp $(B)/Intro $(B)/stage/Intro\#B30000
+	$(CADIUS) ADDFILE $@ /$(VOL)/ $(B)/stage/U6End\#B30000 --quiet >/dev/null
 	$(CADIUS) ADDFILE $@ /$(VOL)/ $(B)/stage/Intro\#B30000 --quiet >/dev/null
 
 # ---- the PC-98 edition's look ------------------------------------------------
@@ -300,17 +300,18 @@ $(B)/gen/Ultima6.rfork: $(B)/gen/icon-32.bin $(B)/gen/icon-16.bin tools/gsos_rfo
 	    -o $@ --desktop $(B)/gen/Desktop.rfork --path :$(VOL):Ultima6
 
 # On the release volume the program one starts, "Ultima6" (with the icon),
-# is the introduction, as the ST's loader starts U.PRG; the game is "Game"
-# beside it, and the introduction quits into it (src/intro/intro.c
-# game_program). The volume the tests use has the game as "Ultima6" and
-# the introduction as "Intro".
+# is the introduction, as the ST's loader starts U.PRG; the game is
+# "U6Game" beside it, and the introduction quits into it
+# (src/intro/intro.c game_program). The volume the tests use has the game
+# as "Ultima6" and the introduction as "Intro". On both the ending is
+# "U6End".
 release: $(RELEASE_BASE) $(B)/Intro $(B)/gen/Ultima6.rfork $(B)/gen/Desktop.rfork
 	@rm -rf $(REL) && mkdir -p $(REL)/stage
 	cp $(RELEASE_BASE) $(REL)/ultima6.po
 	$(CADIUS) DELETEFILE $(REL)/ultima6.po /$(VOL)/Ultima6 --quiet >/dev/null
 	$(CADIUS) DELETEFILE $(REL)/ultima6.po /$(VOL)/Intro --quiet >/dev/null
-	cp $(B)/Ultima6 $(REL)/stage/Game\#B30000
-	$(CADIUS) ADDFILE $(REL)/ultima6.po /$(VOL)/ $(REL)/stage/Game\#B30000 --quiet >/dev/null
+	cp $(B)/Ultima6 $(REL)/stage/U6Game\#B30000
+	$(CADIUS) ADDFILE $(REL)/ultima6.po /$(VOL)/ $(REL)/stage/U6Game\#B30000 --quiet >/dev/null
 	cp $(B)/Intro $(REL)/stage/Ultima6\#B30000
 	cp $(B)/gen/Ultima6.rfork $(REL)/stage/Ultima6\#B30000_ResourceFork.bin
 	$(CADIUS) ADDFILE $(REL)/ultima6.po /$(VOL)/ $(REL)/stage/Ultima6\#B30000 --quiet >/dev/null
@@ -332,7 +333,7 @@ release: $(RELEASE_BASE) $(B)/Intro $(B)/gen/Ultima6.rfork $(B)/gen/Desktop.rfor
 	@$(CADIUS) CATALOG $(REL)/ultima6.po | grep -E "Ultima6|Desktop|Free :"
 
 # The release volume's own arrangement tried: from the introduction into
-# the game ("Game" there) by the keyboard.
+# the game ("U6Game" there) by the keyboard.
 test-release: release $(B)/sys-intro.po
 	$(PY) tests/game/intro_chain.py --build $(B) --volume $(REL)/ultima6.po
 
