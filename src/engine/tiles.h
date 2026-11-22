@@ -20,6 +20,8 @@
 #define TK_LEFT    2                    /* masked, the left 8 pixels */
 #define TK_WIDE    3                    /* masked, all 16 */
 #define TK_OVERLAY 4                    /* an animated overlay follows */
+#define TK_REPLACE 8                    /* and it replaces pixels (the PC-98's
+                                         * tiles: lines x 8 bytes to AND, 8 to OR) */
 
 /* Each tile's record. The game redirects one tile to another's picture
  * to animate it (GR_4B, here tile_remap), so drawing always goes through

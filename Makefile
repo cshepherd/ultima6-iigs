@@ -47,7 +47,7 @@ VOL       := ULTIMA6
 # (a volume half filled, say).
 .DELETE_ON_ERROR:
 
-.PHONY: speech speech-volume speech-test-volume sfx-volume test-speech test-sfx music test-music all test test-host test-gsos test-game test-oracle test-data test-state test-play test-ending test-intro test-st shot run function-map release test-release release-shot clean
+.PHONY: pc98 test-pc98 speech speech-volume speech-test-volume sfx-volume test-speech test-sfx music test-music all test test-host test-gsos test-game test-oracle test-data test-state test-play test-ending test-intro test-st shot run function-map release test-release release-shot clean
 all: $(B)/Ultima6 $(B)/ultima6.po $(B)/sys.po
 
 # ---- the original game files ------------------------------------------------
@@ -212,6 +212,54 @@ $(B)/ultima6.po: $(B)/Ultima6 $(B)/Ending $(B)/Intro $(B)/data/manifest.txt $(GS
 	$(CADIUS) ADDFILE $@ /$(VOL)/ $(B)/stage/Ending\#B30000 --quiet >/dev/null
 	$(CADIUS) ADDFILE $@ /$(VOL)/ $(B)/stage/Intro\#B30000 --quiet >/dev/null
 
+# ---- the PC-98 edition's look ------------------------------------------------
+#
+# The same game with the PC-98 edition's tiles and palette (tools/u6/pc98.py,
+# from its disks' files, tools/u6/pc98disk.py): a volume of its own,
+# ultima6-pc98.po, the program unchanged. The disks (PC98_SRC: their .hdm
+# images) are not in the repository, nor is anything made from them.
+# (Their names have spaces, which make's lists cannot hold: the folder is
+# what the rule depends on, and the shell names the images.)
+PC98_SRC   ?= pc98
+
+$(B)/pc98/extracted.txt: $(PC98_SRC) tools/u6/pc98disk.py
+	@ls "$(PC98_SRC)"/*.hdm >/dev/null 2>&1 || { echo "no PC-98 disk images in $(PC98_SRC)/"; exit 1; }
+	@mkdir -p $(@D)
+	$(PY) tools/u6/pc98disk.py extract "$(PC98_SRC)"/*.hdm --out $(@D) > $@
+
+$(B)/gsdata-pc98/TILES.GS\#060000: tools/u6/tiles.py tools/u6/pc98.py $(U6TOOLS) $(B)/pc98/extracted.txt \
+                                   $(B)/data/manifest.txt
+	$(PY) tools/u6/tiles.py convert $(B)/data '$@' --pc98 $(B)/pc98
+
+# Its pictures in the ST's files' forms, so the program reads them as ever:
+# the frame (PAPER.GS), the spellbook's parchment and the portraits; and a
+# file the ST's volume has not, the mouse pointers' colours (POINTERS.MAP).
+PC98_PICS := PAPER.GS NEWMAGIC.BMP PORTRAIT.A PORTRAIT.B PORTRAIT.Z
+PC98_NEW  := POINTERS.MAP
+
+$(B)/gsdata-pc98/pictures.txt: tools/u6/pc98.py $(U6TOOLS) $(B)/pc98/extracted.txt
+	$(PY) tools/u6/pc98.py pictures $(B)/pc98 $(@D)
+	@ls $(@D) > $@
+
+$(B)/ultima6-pc98.po: $(B)/ultima6.po $(B)/gsdata-pc98/TILES.GS\#060000 $(B)/gsdata-pc98/pictures.txt
+	cp $(B)/ultima6.po $@
+	@for f in TILES.GS $(PC98_PICS); do \
+	    $(CADIUS) DELETEFILE $@ /$(VOL)/DATA/$$f --quiet >/dev/null || exit 1; done
+	@for f in TILES.GS $(PC98_PICS) $(PC98_NEW); do \
+	    $(CADIUS) ADDFILE $@ /$(VOL)/DATA/ "$(B)/gsdata-pc98/$$f#060000" --quiet >/dev/null || exit 1; done
+
+pc98: $(B)/ultima6-pc98.po
+
+# What the self-test must compute with those tiles, and the test: every tile
+# drawn alike in assembly and in C, in every frame, and as the host draws it.
+$(B)/expect/tiles-pc98.sums: tools/u6/tiles.py tools/u6/pc98.py $(U6TOOLS) $(B)/pc98/extracted.txt \
+                             $(B)/data/manifest.txt
+	$(PY) tools/u6/tiles.py sums $(B)/data $@ --pc98 $(B)/pc98
+
+test-pc98: $(B)/sys.po $(B)/ultima6-pc98.po $(B)/expect/tiles-pc98.sums
+	$(RUN) --data-volume $(B)/ultima6-pc98.po --stage 1 --selftest $(B)/expect/tiles-pc98.sums --quit \
+	    --shot $(B)/shot-pc98.png
+
 # For the ending's test: System 6 with the ending as its startup program.
 $(B)/sys-ending.po: $(B)/Ending tools/gsos_image.sh
 	tools/gsos_image.sh $(GSOS_DISK) $< $@
@@ -228,8 +276,20 @@ $(B)/sys-intro.po: $(B)/Intro tools/gsos_image.sh
 # Finder shows it before the program has ever been launched), ultima6.hdv,
 # the same bytes under the name a CFFA3000 takes for a hard disk, and
 # VERSION.txt. It holds the game's data as converted from your own disks:
-# it is yours to use, not to pass on.
+# it is yours to use, not to pass on. RELEASE_LOOK picks the game's look:
+# pc98 (the default: the PC-98 edition's tiles, palette and pictures,
+# ultima6-pc98.po above, so its disks must be in PC98_SRC) or st.
 REL := $(B)/release
+RELEASE_LOOK ?= pc98
+ifeq ($(RELEASE_LOOK),pc98)
+RELEASE_BASE := $(B)/ultima6-pc98.po
+RELEASE_ART  := the Atari ST's, with the PC-98 edition's tiles, palette and pictures
+else ifeq ($(RELEASE_LOOK),st)
+RELEASE_BASE := $(B)/ultima6.po
+RELEASE_ART  := the Atari ST's
+else
+$(error RELEASE_LOOK is pc98 or st, not "$(RELEASE_LOOK)")
+endif
 $(B)/gen/icon-32.bin: tools/make_icon.py
 	@mkdir -p $(@D)
 	$(PY) tools/make_icon.py $(B)/gen
@@ -244,9 +304,9 @@ $(B)/gen/Ultima6.rfork: $(B)/gen/icon-32.bin $(B)/gen/icon-16.bin tools/gsos_rfo
 # beside it, and the introduction quits into it (src/intro/intro.c
 # game_program). The volume the tests use has the game as "Ultima6" and
 # the introduction as "Intro".
-release: $(B)/ultima6.po $(B)/Intro $(B)/gen/Ultima6.rfork $(B)/gen/Desktop.rfork
+release: $(RELEASE_BASE) $(B)/Intro $(B)/gen/Ultima6.rfork $(B)/gen/Desktop.rfork
 	@rm -rf $(REL) && mkdir -p $(REL)/stage
-	cp $(B)/ultima6.po $(REL)/ultima6.po
+	cp $(RELEASE_BASE) $(REL)/ultima6.po
 	$(CADIUS) DELETEFILE $(REL)/ultima6.po /$(VOL)/Ultima6 --quiet >/dev/null
 	$(CADIUS) DELETEFILE $(REL)/ultima6.po /$(VOL)/Intro --quiet >/dev/null
 	cp $(B)/Ultima6 $(REL)/stage/Game\#B30000
@@ -263,9 +323,10 @@ release: $(B)/ultima6.po $(B)/Intro $(B)/gen/Ultima6.rfork $(B)/gen/Desktop.rfor
 	@{ echo "Ultima VI for the Apple IIGS"; \
 	   echo "version  $$(git describe --tags --always --dirty 2>/dev/null || echo 'not under version control')"; \
 	   echo "built    $$(date -u +%Y-%m-%dT%H:%M:%SZ)"; \
-	   echo "GS/OS:   open $(VOL), then Ultima6 (S16; System 6, 2 MB or more; 16 MHz advised)"; \
+	   echo "GS/OS:   open $(VOL), then Ultima6 (S16; System 6, 2 MB or more; 8 MHz or more advised)"; \
 	   echo "ultima6.hdv is ultima6.po under the CFFA3000's hard-disk extension"; \
-	   echo "The DATA folder is the game's, converted from the Atari ST disks this was built from."; \
+	   echo "look     $(RELEASE_LOOK)"; \
+	   echo "The DATA folder is the game's, converted from the disks this was built from: $(RELEASE_ART)."; \
 	   shasum -a 256 $(REL)/ultima6.po $(REL)/ultima6.hdv; } > $(REL)/VERSION.txt
 	@cat $(REL)/VERSION.txt
 	@$(CADIUS) CATALOG $(REL)/ultima6.po | grep -E "Ultima6|Desktop|Free :"
@@ -596,6 +657,7 @@ test-gsos: $(B)/gsos/gsprobe-p.po $(B)/gsos/gsprobe-x.po $(B)/gsos/data.po
 test-host: $(B)/data/manifest.txt
 	$(PY) tools/u6/tiles.py crc $(B)/data | cmp - tests/fixtures/tiles.crc
 	$(PY) tests/host/test_tiles.py $(B)/data
+	$(PY) tests/host/test_pc98.py
 	$(PY) tools/check_game_source.py
 	$(PY) tests/speech/test_speech_tools.py
 

@@ -193,7 +193,9 @@ gr_put_tile     LDA     8,S                     ; tile
                 DEC     GT_H
                 BNE     :wide
 
-; The overlay, when there is one: its frame ORed over the tile's 16 pixels.
+; The overlay, when there is one: its frame ORed over the tile's 16 pixels
+; (the ST's), or with kind bit 3 put in place of some (the PC-98's: a line
+; is 8 bytes to AND, then 8 to OR).
 :drawn          LDA     GT_KIND
                 AND     #$0004
                 BEQ     :out
@@ -207,7 +209,11 @@ gr_put_tile     LDA     8,S                     ; tile
                 ASL
                 ASL
                 STA     GT_T                    ; a frame's bytes
-                INX
+                LDA     GT_KIND
+                AND     #$0008
+                BEQ     :sized
+                ASL     GT_T                    ; (16 a line)
+:sized          INX
                 INX
                 LDA     GT_FRAME
                 BEQ     :frame
@@ -221,6 +227,9 @@ gr_put_tile     LDA     8,S                     ; tile
                 AND     #$00FF
                 JSR     gt_lines
                 LDY     #0
+                LDA     GT_KIND
+                AND     #$0008
+                BNE     :repl
 :over           LDA     [GT_D0],Y
                 ORA     |0,X
                 STA     [GT_D0],Y
@@ -244,6 +253,34 @@ gr_put_tile     LDA     8,S                     ; tile
                 DEC     GT_H
                 BNE     :over
 :out            PLB
+                RTL
+:repl           LDA     [GT_D0],Y
+                AND     |0,X
+                ORA     |8,X
+                STA     [GT_D0],Y
+                LDA     [GT_D2],Y
+                AND     |2,X
+                ORA     |10,X
+                STA     [GT_D2],Y
+                LDA     [GT_D4],Y
+                AND     |4,X
+                ORA     |12,X
+                STA     [GT_D4],Y
+                LDA     [GT_D6],Y
+                AND     |6,X
+                ORA     |14,X
+                STA     [GT_D6],Y
+                TXA
+                CLC
+                ADC     #16
+                TAX
+                TYA
+                CLC
+                ADC     #160
+                TAY
+                DEC     GT_H
+                BNE     :repl
+                PLB
                 RTL
 
 ; GT_D0..GT_D6 = GT_BASE + A lines (A <= 16), then the four columns.

@@ -37,6 +37,7 @@
 #define far                             /* (the game's header is MS-DOS C) */
 #define cdecl
 #include "mouse.h"
+#include "pfile.h"
 #include "pointer_tab.h"
 
 extern struct tMouse Mouse;             /* the game's record: buttons, x, y */
@@ -71,6 +72,26 @@ static u8 *records;
 static u16 shape;                       /* the pointer the game wants */
 static u16 shape_set = 0xFFFF;          /* the one QuickDraw has */
 
+/* The pointers' colours are the ST's numbers. A volume whose palette is
+ * not the ST's (the PC-98 edition's look, tools/u6/pc98.py) has
+ * DATA/POINTERS.MAP: 16 bytes, the colour to draw for each. */
+static u8 pointer_colour[16] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 };
+
+static void colour_map(void)
+{
+    char path[32];
+    u8 map[16];
+    u16 i;
+    int fd;
+
+    if (pf_data_path("pointers.map", path, sizeof path) != 0 || (fd = pf_open(path, PF_READ)) < 0)
+        return;
+    if (pf_read(fd, map, 16UL) == 16)
+        for (i = 0; i < 16; i++)
+            pointer_colour[i] = map[i] & 15;
+    pf_close(fd);
+}
+
 static void prepare(void)
 {
     u16 s, row, rows, i, m, at;
@@ -79,6 +100,7 @@ static void prepare(void)
     records = far_alloc_once((u32)POINTER_SHAPES * CUR_BYTES);  /* (all 0) */
     if (!records)
         return;
+    colour_map();
     for (s = 0; s < POINTER_SHAPES; s++) {
         r = records + s * CUR_BYTES;
         rows = pointer_height[s];
@@ -92,7 +114,7 @@ static void prepare(void)
                 if (m & 0x8000) {
                     at = row * CUR_LINE + (i >> 1);
                     c = pointer_pix[s * 128 + row * 8 + (i >> 1)];
-                    c = ((i & 1) ? (c & 15) : (c >> 4)) ^ 15;
+                    c = pointer_colour[(i & 1) ? (c & 15) : (c >> 4)] ^ 15;
                     if (i & 1) {
                         image[at] |= c;
                         mask[at] |= 0x0F;

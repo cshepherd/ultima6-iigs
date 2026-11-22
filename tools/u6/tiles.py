@@ -3,8 +3,11 @@
 
     tiles.py atlas   DATA OUT.png [--frame N]     all 2048 tiles, 32 a row
     tiles.py crc     DATA                         per-tile checksums (the fixture)
-    tiles.py convert DATA OUT [--page BYTES]      OUT = the IIGS file TILES.GS
-    tiles.py sums    DATA OUT                     what the IIGS self-test must compute
+    tiles.py convert DATA OUT [--page BYTES] [--pc98 DIR]
+                                                  OUT = the IIGS file TILES.GS (with
+                                                  --pc98: the PC-98's tiles and palette,
+                                                  tools/u6/pc98.py)
+    tiles.py sums    DATA OUT [--pc98 DIR]        what the IIGS self-test must compute
                                                   (with the game's start-up tile remaps)
     tiles.py info    DATA                         counts and sizes
 
@@ -35,13 +38,17 @@ bank: fcc's pointer arithmetic never carries into the bank byte. A tile's
 record never crosses a page:
      0  u8 first line (0-16)       1  u8 lines stored
      2  u8 kind: bits 0-1 0 opaque, 1 masked right half, 2 masked left half,
-                3 masked full width; bit 2: an overlay follows
+                3 masked full width; bit 2: an overlay follows; bit 3: it
+                replaces pixels (the PC-98's)
      3  u8 byte offset of the pixels in the tile's 8-byte row (4 for kind 1)
      4  lines x  opaque:  8 bytes of pixels
                  full:    8 bytes of mask, 8 of pixels
                  half:    4 bytes of mask, 4 of pixels
         then, with bit 2:  u8 first line, u8 lines, 8 frames x lines x 8
-        bytes to OR in (a nibble is 8 where the frame sets colour bit 3)
+        bytes to OR in (a nibble is 8 where the frame sets colour bit 3);
+        with bits 2 and 3: the same but lines x 16 bytes, 8 to AND and 8 to
+        OR in (a nibble $0 and the colour where the frame changes the pixel,
+        $F and 0 where not: the PC-98 cycles some pixels' colours)
 A byte is two pixels, the left one in the high nibble, as on the super
 hi-res screen. A mask nibble is $F where the background stays and 0 where
 the tile's pixel replaces it; the pixels are 0 under $F.
@@ -58,6 +65,7 @@ import u6st  # noqa: E402
 
 VERSION = 2
 PAGE = 0x8000
+REPLACE = 8                             # kind bit 3: the overlay replaces pixels
 
 
 def pack_row(pix, base, x0, n):
@@ -72,7 +80,9 @@ def record(tile):
     x0 = 8 if kind == u6st.MASK_RIGHT else 0
     n = 16 if wide else 8
     keep = bytes(0 if s else 15 for s in tile.solid)
-    out = bytearray([tile.y0, tile.h, kind | (u6st.HAS_ANIM if tile.anim else 0), x0 // 2])
+    replace = getattr(tile, "replace", None)
+    flags = u6st.HAS_ANIM if tile.anim else (u6st.HAS_ANIM | REPLACE) if replace else 0
+    out = bytearray([tile.y0, tile.h, kind | flags, x0 // 2])
     for line in range(tile.y0, tile.y0 + tile.h):
         if kind != u6st.OPAQUE:
             out += pack_row(keep, line * 16, x0, n)
@@ -84,6 +94,13 @@ def record(tile):
             for row in f:
                 bits = [8 if row >> (15 - x) & 1 else 0 for x in range(16)]
                 out += pack_row(bits, 0, 0, 16)
+    elif replace:
+        y0, h, frames = replace
+        out += bytes([y0, h])
+        for f in frames:
+            for row in f:
+                out += pack_row([15 if c is None else 0 for c in row], 0, 0, 16)
+                out += pack_row([0 if c is None else c for c in row], 0, 0, 16)
     return bytes(out)
 
 
@@ -123,14 +140,14 @@ def layout(tiles, anim, page_max):
     return pages, index, shores
 
 
-def convert(tiles, anim, page_max):
+def convert(tiles, anim, page_max, palette=u6st.PALETTE):
     """(file bytes, summary) for TILES.GS."""
     pages, index, shores = layout(tiles, anim, page_max)
     per = len(shores[0][2])
     head = 44 + 8 * len(pages) + 4 * u6st.NTILES + 4 + len(shores) * (4 + 6 * per)
     out = bytearray(b"U6GT" + struct.pack("<HHHH", VERSION, u6st.NTILES, len(pages),
                                           max(len(p) for p in pages)))
-    out += struct.pack("<16H", *u6st.PALETTE)
+    out += struct.pack("<16H", *palette)
     at = head
     for p in pages:
         out += struct.pack("<IHH", at, len(p), 0)
@@ -186,6 +203,12 @@ def cell_sums(tile, frame):
             for x in range(16):
                 if row >> (15 - x) & 1:
                     pix[(y0 + line) * 16 + x] |= 8
+    elif getattr(tile, "replace", None):
+        y0, _, frames = tile.replace
+        for line, row in enumerate(frames[frame & 7]):
+            for x, c in enumerate(row):
+                if c is not None:
+                    pix[(y0 + line) * 16 + x] = c
     total = run = 0
     for i in range(0, 256, 2):
         total = (total + (pix[i] << 4 | pix[i + 1])) & 0xFFFF
@@ -233,9 +256,11 @@ def main():
     v.add_argument("data")
     v.add_argument("out")
     v.add_argument("--page", type=lambda s: int(s, 0), default=PAGE)
+    v.add_argument("--pc98", metavar="DIR", help="the PC-98's tiles and palette (pc98disk.py extract)")
     m = sub.add_parser("sums")
     m.add_argument("data")
     m.add_argument("out")
+    m.add_argument("--pc98", metavar="DIR", help="the PC-98's tiles (pc98disk.py extract)")
     i = sub.add_parser("info")
     i.add_argument("data")
     args = ap.parse_args()
@@ -245,11 +270,19 @@ def main():
     elif args.cmd == "crc":
         print("\n".join(crc_lines(tiles)))
     elif args.cmd == "convert":
-        data, summary = convert(tiles, u6st.AnimData(args.data), args.page)
+        if args.pc98:
+            import pc98
+            tiles = pc98.Tiles(args.pc98)
+            data, summary = convert(tiles, u6st.AnimData(args.data), args.page, tiles.palette)
+        else:
+            data, summary = convert(tiles, u6st.AnimData(args.data), args.page)
         os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
         open(args.out, "wb").write(data)
         print(f"tiles: {summary} -> {args.out}")
     elif args.cmd == "sums":
+        if args.pc98:
+            import pc98
+            tiles = pc98.Tiles(args.pc98)
         os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
         pictures = u6st.AnimData(args.data).start()
         open(args.out, "wb").write(sums(tiles, pictures))

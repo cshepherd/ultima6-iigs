@@ -210,7 +210,18 @@ void gr_put_tile_c(u8 *page, u16 tile, s16 x, s16 y)
         }
         break;
     }
-    if (kind & TK_OVERLAY) {
+    if (kind & TK_REPLACE) {
+        /* The PC-98's: the frame's colours in place of some pixels. */
+        h = rec[1];
+        dst = page + ((u16)y + rec[0]) * GR_LINE_BYTES + ((u16)x >> 1);
+        over = rec + 2 + (u16)tile_frame * h * 16;
+        for (; h; h--) {
+            for (i = 0; i < 8; i++)
+                dst[i] = (dst[i] & over[i]) | over[8 + i];
+            over += 16;
+            dst += GR_LINE_BYTES;
+        }
+    } else if (kind & TK_OVERLAY) {
         /* The ST ORs the frame's bits into bitplane 3 of the tile's 16
          * pixels: colour bit 3, a nibble of 8 here. */
         h = rec[1];

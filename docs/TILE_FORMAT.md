@@ -163,10 +163,10 @@ A tile's record:
 |---|---|
 | 0 | first line (0-16) |
 | 1 | lines stored |
-| 2 | kind: the `MASKTYPE` byte (bits 0-1 kind, bit 2 overlay) |
+| 2 | kind: the `MASKTYPE` byte (bits 0-1 kind, bit 2 overlay, bit 3 the overlay replaces pixels) |
 | 3 | byte offset of the pixels in the tile's 8-byte row: 4 for kind 1, else 0 |
 | 4 | per line. Kind 0: 8 bytes of pixels. Kind 3: 8 bytes of mask, 8 of pixels. Kinds 1, 2: 4 of mask, 4 of pixels |
-| then | with an overlay: first line, lines, then 8 frames of lines x 8 bytes to OR in |
+| then | with an overlay: first line, lines, then 8 frames of lines x 8 bytes to OR in; with bit 3 too, lines x 16 bytes, 8 to AND and 8 to OR |
 
 A byte is two pixels, the left one in the high nibble, as in super hi-res
 memory. A mask nibble is `$F` where the background stays and 0 where the
@@ -174,6 +174,12 @@ tile's pixel replaces it; pixels are 0 under `$F`. An overlay nibble is 8
 where the frame sets colour bit 3. So a line is a copy (kind 0), an AND
 and an OR (masked), or an OR (overlay), 16 bits at a time
 (`asm/gr_blit.s`).
+
+Bit 3 is for the PC-98 edition's tiles (`make pc98`, `tools/u6/pc98.py`):
+the PC-98 animates fire, lava, fields and fountains by cycling some
+pixels' colours through a table, not by setting a colour bit, so its
+overlay frame gives those pixels their colour outright (an AND nibble of
+0 and the colour; `$F` and 0 for the others). The ST's file never has it.
 
 Masks are stored expanded, 4 bits a pixel. That costs about 125 KB over
 the ST's 1 bit a pixel and saves a table lookup per byte when drawing. If

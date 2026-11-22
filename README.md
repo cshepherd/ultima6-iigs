@@ -19,7 +19,7 @@ Milestones are the plan's (section 3).
 | M3 | Load a saved game and walk around | Met in MAME |
 | M4 | Full silent playability | Under way: everything tried so far behaves as on the ST (below), by keyboard and by mouse; much of the game is untried |
 | M5 | Saves | Saving and restoring work and write the ST's files byte for byte, at peace, mid-fight and after area changes. A write made to fail in the middle of a save brings up the game's own "Disk full" question, and the saved game is whole afterwards (`make test-game`); a volume that really is full has not been tried |
-| M6 | Performance and packaging | Measured and about twice as fast as the first build (`docs/PORTING.md`, "Speed"); usable at 16 MHz, slow at 2.8. The introduction and the ending are timed against the ST's and keep its pace. `make release` makes the volume to play from, the program with its Finder icon and a version record (`make release-shot` boots the Finder in MAME and saves pictures of it there). No installer: the volume is the installation |
+| M6 | Performance and packaging | Measured and about twice as fast as the first build (`docs/PORTING.md`, "Speed"); usable at 16 MHz, slow at 2.8; on a real IIGS at 8 MHz it runs well. The introduction and the ending are timed against the ST's and keep its pace. `make release` makes the volume to play from, the program with its Finder icon and a version record (`make release-shot` boots the Finder in MAME and saves pictures of it there). No installer: the volume is the installation |
 
 The ending is there: when the quest is done ("The Codex has
 vanished!", as on the ST) the game quits into a second program,
@@ -75,6 +75,19 @@ A third of the scripts use the mouse: both games are shown the same
 pointer and buttons at the same moments of their input loops. The way
 from the real mouse to that point is the IIGS's own and is tried on the
 IIGS alone (`make test-game` clicks on the map through MAME's mouse).
+
+The PC-98 edition's look, if its disks are there (`make pc98`, from the
+`.hdm` images in `pc98/`): the same program on a volume of its own,
+`build/ultima6-pc98.po`, with that edition's tiles, palette, screen frame,
+spellbook parchment and portraits in place of the ST's
+(`tools/u6/pc98.py`, which reads them as the PC-98's graphics driver and
+program do). Its fire, lava and fountains cycle colours as the PC-98's do.
+The interface's colours are the game's own numbers, which on the PC-98's
+palette are the MS-DOS game's EGA colours (brown text where the ST's is
+red); the mouse pointers are the ST's shapes in the nearest of its greys.
+The introduction and the ending are the ST's. `make test-pc98`: every
+tile drawn alike in assembly and in C in every frame, and as the host
+decodes it.
 
 Not there yet:
 
@@ -193,7 +206,9 @@ emulator, `make release` leaves `build/release/ultima6.po`: a ProDOS
 volume with the program to start, `Ultima6` (the introduction and its
 menu), the two it goes on into, `Game` and `Ending`, and their `DATA`
 folder (`ultima6.hdv` beside it is the same bytes, the name a CFFA3000
-wants). Mount it, or copy the four anywhere and keep them together, and
+wants). It has the PC-98 edition's look (above), so its disks must be
+in `pc98/`; `make release RELEASE_LOOK=st` makes it with the ST's. Mount
+it, or copy the four anywhere and keep them together, and
 launch `Ultima6` under GS/OS (System 6, 2 MB or more). Esc skips the
 opening; J at the menu is "Journey Onward". The volume holds the
 game's data as converted from your own disks: yours to use, not to pass
@@ -240,7 +255,11 @@ make sfx-volume      # build/speech/U6SPEECH-SFX.hdv: the same volume with the s
 make test-speech     # two conversations in the game on the emulated IIGS with a small such volume, heard
 make test-sfx        # the sound effects in the game, heard: a spell, a clock, a fountain; the switches
                      # (Open-Apple-N, -S, -V) and the effects-only volume
+make pc98            # build/ultima6-pc98.po: the game with the PC-98 edition's look (PC98_SRC: the
+                     # folder of its .hdm disk images, default pc98/)
+make test-pc98       # that volume's tiles: the self-test, assembly against C and the host
 make release         # build/release: the volume to play from, the program with its icon
+                     # (the PC-98 look; RELEASE_LOOK=st for the ST's)
 make test-release    # that volume: from the introduction into the game by the keyboard
 make release-shot    # build/release/finder: that volume opened in the Finder, as pictures
 make shot            # build/shot.png

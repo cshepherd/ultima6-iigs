@@ -112,6 +112,57 @@ def lzw(data):
     return bytes(out)
 
 
+def lzw_pack(data):
+    """data packed so that lzw() (the game's reader) gives it back: $100
+    first (the reader's dictionary starts there), a code's width as the
+    reader will have it when it reads it, and $100 again before the
+    dictionary would pass 12 bits."""
+    out, acc, nbits = bytearray(struct.pack("<I", len(data))), 0, 0
+    width, limit, free, n = 9, 0x200, 0x102, 0
+
+    def emit(c):
+        nonlocal acc, nbits, width, limit, free, n
+        acc |= c << nbits
+        nbits += width
+        while nbits >= 8:
+            out.append(acc & 0xFF)
+            acc >>= 8
+            nbits -= 8
+        if c in (0x100, 0x101):
+            n = 0
+            if c == 0x100:
+                width, limit, free = 9, 0x200, 0x102
+            return
+        if n:                                   # (the reader adds an entry from its second code on)
+            free += 1
+            if free >= limit and width < 12:
+                width += 1
+                limit *= 2
+        n += 1
+
+    if data:
+        emit(0x100)
+    table, nxt, w = {}, 0x102, b""
+    for b in data:
+        wc = w + bytes([b])
+        if not w or wc in table:
+            w = wc
+            continue
+        emit(table[w] if len(w) > 1 else w[0])
+        table[wc] = nxt
+        nxt += 1
+        w = bytes([b])
+        if nxt >= 0xFFE:                        # (full: start again, as the reader will;
+            emit(0x100)                         # w, a byte, is the literal it reads next)
+            table, nxt = {}, 0x102
+    if w:
+        emit(table[w] if len(w) > 1 else w[0])
+    emit(0x101)
+    if nbits:
+        out.append(acc & 0xFF)
+    return bytes(out)
+
+
 # GR_3F (GAME.PRG fun_0322ca, text+0x322ca): tiles 16-47, the shores, each
 # show a water tile's current picture through a mask. SHORE_SOURCE is the
 # water tile of each (the program's table at text+0x321a2, as tile numbers;
@@ -127,8 +178,10 @@ class Tile:
     kind: masktype & 3; y0, h: the lines stored. anim: None, or (y0, h,
     frames) with frames[f] = h rows of 16 bits: pixels whose colour gets
     bit 3 set in frame f. raw_or: 1 if some plane bit lies under a
-    keep-background mask bit (the ST ORs it into the background)."""
-    __slots__ = ("kind", "y0", "h", "pix", "solid", "anim", "raw_or", "source", "offset")
+    keep-background mask bit (the ST ORs it into the background). replace:
+    the PC-98's tiles only (pc98.py): None, or (y0, h, frames) with
+    frames[f] = h rows of 16 colours, or None where the pixel stays."""
+    __slots__ = ("kind", "y0", "h", "pix", "solid", "anim", "raw_or", "source", "offset", "replace")
 
 
 class Tiles:
