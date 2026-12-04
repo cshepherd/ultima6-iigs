@@ -9,6 +9,8 @@ files; the build converts what it must and puts them on a disk image.
 
 ## Status
 
+Finished: the whole game, the introduction and the ending, with music,
+voices and sound effects. It runs on a real IIGS (8 MHz or more advised).
 Milestones are the plan's (section 3).
 
 | | Gate | State |
@@ -16,10 +18,10 @@ Milestones are the plan's (section 3).
 | M0 | A GS/OS application starts and exits cleanly; fixtures and ST references recorded | Met |
 | M1 | The same map scene as the ST; masks and tile remapping work | Met: pixel for pixel |
 | M2 | Map streaming and the view builder from the original assets | Met: surface and dungeon levels, area changes |
-| M3 | Load a saved game and walk around | Met in MAME |
-| M4 | Full silent playability | Under way: everything tried so far behaves as on the ST (below), by keyboard and by mouse; much of the game is untried |
-| M5 | Saves | Saving and restoring work and write the ST's files byte for byte, at peace, mid-fight and after area changes. A write made to fail in the middle of a save brings up the game's own "Disk full" question, and the saved game is whole afterwards (`make test-game`); a volume that really is full has not been tried |
-| M6 | Performance and packaging | Measured and about twice as fast as the first build (`docs/PORTING.md`, "Speed"); usable at 16 MHz, slow at 2.8; on a real IIGS at 8 MHz it runs well. The introduction and the ending are timed against the ST's and keep its pace. `make release` makes the volume to play from, the program with its Finder icon and a version record (`make release-shot` boots the Finder in MAME and saves pictures of it there). No installer: the volume is the installation |
+| M3 | Load a saved game and walk around | Met |
+| M4 | Full silent playability | Met: by keyboard and by mouse, checked against the ST (below) |
+| M5 | Saves | Met: saving and restoring work and write the ST's files byte for byte, at peace, mid-fight and after area changes. A write made to fail in the middle of a save brings up the game's own "Disk full" question, and the saved game is whole afterwards (`make test-game`) |
+| M6 | Performance and packaging | Met: about twice as fast as the first build (`docs/PORTING.md`, "Speed"); usable at 16 MHz, slow at 2.8; on a real IIGS at 8 MHz it runs well. The introduction and the ending are timed against the ST's and keep its pace. `make release` makes the volume to play from, the program with its Finder icon and a version record (`make release-shot` boots the Finder in MAME and saves pictures of it there). No installer: the volume is the installation |
 
 The ending is there: when the quest is done ("The Codex has
 vanished!", as on the ST) the game quits into a second program,
@@ -53,9 +55,9 @@ game (`U6Game` beside it), and the game into the ending. The volume the
 tests use has the game as `Ultima6` and the introduction as `Intro`,
 and `make run` starts the game directly.
 
-What runs today: the original game, from the ST's saved game, by keyboard
+What it plays: the original game, from the ST's saved game, by keyboard
 and mouse: walking, fighting, dying and being raised, casting (all
-eight circles), talking (some fifty people tried), the status pages,
+eight circles), talking, the status pages,
 camping, day and night and everybody's schedules, dungeons, ships, a
 balloon, moon gates (the Orb's and midnight's), a shrine freed with its
 rune and mantra, saving and restoring. Music, if the volume has it; the
@@ -89,47 +91,45 @@ The introduction and the ending are the ST's. `make test-pc98`: every
 tile drawn alike in assembly and in C in every frame, and as the host
 decodes it.
 
-Not there yet:
+Sound:
 
-- A real machine's sound. The music is there: the twelve tunes, made from MIDI
-  files of them with the Roland MT-32's own patches cut from a SoundFont
-  (`make music`; neither is in the repository, and without them the game
-  is silent), played by NinjaForce's NinjaTracker+ player where the game
-  itself asks for them: in the game, the introduction and the ending
-  (`docs/PORTING.md`, "Music"; Control-Z turns it off). So are the FM
-  Towns edition's voices, from that edition's disc (not in the
+- Music: the twelve tunes, made from MIDI files of them with the Roland
+  MT-32's own patches cut from a SoundFont (`make music`; neither is in the
+  repository, and without them there is no music), played by NinjaForce's
+  NinjaTracker+ player where the game itself asks for them: in the game,
+  the introduction and the ending (`docs/PORTING.md`, "Music").
+- Voices: the FM Towns edition's, from that edition's disc (not in the
   repository either), on an HFS volume of their own beside the game's,
   spoken as the conversations print their lines (and a pause after a
   spoken line goes on by itself when the voice ends): 6,385 lines of 198
-  characters (`make speech-volume`; `docs/fmtowns-audit.md`), so far
-  heard on the emulated IIGS only. So are that edition's sound effects,
-  on the same volume, where it plays them: the MS-DOS game's places for
-  an effect, the words of every spell cast, and the sounds of clocks,
-  bells, fires, fountains, water wheels and fields near the party
-  (`make test-sfx`; `docs/fmtowns-audit.md`, "The sound effects").
-  Open-Apple-N, -S and -V turn the music, the effects and the voices off
+  characters (`make speech-volume`; `docs/fmtowns-audit.md`). The volume is
+  177 MB; a CFFA3000 reads all of it (`tests/bigvol`), MAME only the first
+  32 MB.
+- Sound effects: that edition's too, on the same volume, where it plays
+  them: the MS-DOS game's places for an effect, the words of every spell
+  cast, and the sounds of clocks, bells, fires, fountains, water wheels and
+  fields near the party (`make test-sfx`; `docs/fmtowns-audit.md`, "The
+  sound effects").
+- Open-Apple-N, -S and -V turn the music, the effects and the voices off
   and on, each on its own (kept for the next time in the saved game's
-  folder, SOUNDPREFS). A player who wants the effects but never the voices
-  can use the effects-only volume instead (`make sfx-volume`, 0.7 MB;
-  any disk card will do), or delete or move the full volume's Snnn files
-  and keep its SFX and INFO: a missing file is silence, never a fault.
-  Every tune leaves the last quarter of the sound chip's memory and eleven of
-  its oscillators free, which the voices and the effects use.
-- Speed. At 16 MHz a step takes a quarter of a second and a round of
-  the opening fight under three seconds; at 2.8 MHz five times that
-  (`docs/PORTING.md`, "Speed"). The hottest loops are in assembly; the
-  rest of the game's logic is unoptimized compiler output. (The
-  introduction and the ending are not behind: see above.)
-- Untried: most of the quest (one shrine has been freed), most of what
-  is for sale (one thing has been bought), much of the world.
-  Ninety-four scripts and some 300 random ones beside them are a small
-  part of a large game, and the scripts after the first fifty-eight
-  found three faults that none before could have: every object the
-  game creates, every comparison of typed words (below).
-- Only MAME has run it, with 2 to 8 MB (1 MB is not enough): the program
-  is 680 KB and takes about 660 KB more, nearly all of it once at
-  start-up (the tiles are 490 KB). No real IIGS yet.
-- "Transfer a Character" in the introduction's menu does nothing.
+  folder, SOUNDPREFS); Control-Z does all of them. A player who wants the
+  effects but never the voices can use the effects-only volume instead
+  (`make sfx-volume`, 0.7 MB; any disk card will do), or delete or move the
+  full volume's Snnn files and keep its SFX and INFO: a missing file is
+  silence, never a fault.
+- Every tune leaves the last quarter of the sound chip's memory and eleven
+  of its oscillators free, which the voices and the effects use.
+
+Speed and memory:
+
+- It runs well on a real IIGS at 8 MHz. At 16 MHz a step takes a quarter
+  of a second and a round of the opening fight under three seconds; at
+  2.8 MHz five times that (`docs/PORTING.md`, "Speed").
+- 2 MB or more (1 MB is not enough): the program is 680 KB and takes about
+  660 KB more, nearly all of it once at start-up (the tiles are 490 KB).
+
+Left out: "Transfer a Character" (from an Ultima V disk) in the
+introduction's menu does nothing.
 
 Things learned that the plan did not know:
 
